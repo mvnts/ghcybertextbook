@@ -45,6 +45,7 @@ index.qmd          preface
 chapters/          chapter files, grouped by part (linux/, nationals/)
 appendices/        appendix files
 cover.pdf          cover page, inserted as the first page of the PDF
+figures/           diagrams as vector PDFs; figures/src/ has the scripts that draw them
 outline.md         full chapter plan and status
 style-guide.md     tone, structure, and formatting rules for every chapter
 .github/workflows/ PDF build
@@ -57,6 +58,8 @@ style-guide.md     tone, structure, and formatting rules for every chapter
 3. Create the `.qmd` file first, then add it to `_quarto.yml`. Quarto fails the build if `_quarto.yml` lists a file that doesn't exist.
 4. Update the chapter's status in `outline.md` (`[Planned]`, `[Drafted]`, or `[Reviewed]`).
 5. Render locally, or push and check that the Actions build passes.
+
+To change a diagram, edit `figures/src/make_figures.py` or the `.dot` file next to it, then run `python3 figures/src/make_figures.py` from the repo root. It needs matplotlib and Graphviz. Insert a figure in a chapter with a relative path and a `fig-` label, for example `![Caption.](../figures/name.pdf){#fig-name width="100%"}`.
 
 ## License
 

@@ -23,6 +23,7 @@ book:
         - chapters/linux/troubleshooting-recovery.qmd
     - part: "Part V: National Finals & Anti-Red-Team Defense"
       chapters:
+        - chapters/nationals/forensics-mastery.qmd
         - chapters/nationals/anti-red-team-defense.qmd
 
   appendices:

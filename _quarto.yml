@@ -15,6 +15,9 @@ book:
 format:
   pdf:
     documentclass: scrreprt
+    pdf-engine: xelatex
+    mainfont: "DejaVu Sans"
+    monofont: "DejaVu Sans Mono"
     colorlinks: true
     linkcolor: black
     urlcolor: black

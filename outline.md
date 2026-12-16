@@ -26,13 +26,21 @@
 
 ## Part III: Specialty 2 — Linux Administration & Hardening
 * **Chapter 8: Linux Fundamentals, Filesystem, and Permissions** (`chapters/chapter-08.qmd`) `[Drafted]`
-  * Ubuntu vs. Linux Mint vs. Debian differences, filesystem layout, `/etc/shadow` & `/etc/gshadow` permissions, SUID/SGID/sticky bits, POSIX ACLs, CLI user/group auditing, and fast Linux forensics (`lsblk`, `dmidecode`, `find` baselining, hashes).
+  * Ubuntu vs. Linux Mint vs. Debian differences, filesystem layout, `/etc/shadow` & `/etc/gshadow` permissions, SUID/SGID/sticky bits, POSIX ACLs, CLI user/group auditing, and fast Linux forensics.
 * **Chapter 9: Linux Account, PAM, Sudo, and Login Security** (`chapters/chapter-09.qmd`) `[Drafted]`
-  * `/etc/login.defs` (password aging, `UMASK`, `DEFAULT_HOME`), PAM hardening (`nullok`, `pam_pwquality`, `yescrypt` + upgrading legacy `$1$`/DES hashes in `/etc/shadow`, `pam_faillock`), `/etc/sudoers.d/` auditing, and LightDM/GDM3 guest disablement.
+  * `/etc/login.defs`, PAM hardening (`nullok`, `pam_pwquality`, `yescrypt` + upgrading legacy `$1$`/DES hashes, `pam_faillock`), `/etc/sudoers.d/` auditing, and LightDM/GDM3 guest disablement.
 * **Chapter 10: Updates, Services, Firewall, Kernel Hardening, and Malware Hunting** (`chapters/chapter-10.qmd`) `[Drafted]`
-  * Automatic daily/security updates, targeted patching, purging prohibited software + `autoremove`, `systemctl` & `ss -tulpn`, `ufw`, full `sysctl` network & kernel hardening, and hunting cron/netcat/`systemd`/rootkit persistence.
+  * Automatic daily/security updates, targeted patching, purging prohibited software + `autoremove`, `systemctl` & `ss -tulpn`, `ufw`, full `sysctl` hardening, and hunting cron/netcat/`systemd`/rootkit persistence.
 * **Chapter 11: Securing Critical Linux Services & Master Vulnerability Reference** (`chapters/chapter-11.qmd`) `[Drafted]`
-  * Hardening OpenSSH, VSFTPD (including SSL & root perms), Apache2, Nginx, PHP, Samba, MySQL/MariaDB, and Firefox; full Common Vulnerabilities Quick-Reference Table (Terminal & UI fixes); and the 7-category Super-Niche Semifinals/Finals Compendium.
+  * Hardening OpenSSH, VSFTPD, Apache2, Nginx, PHP, Samba, MySQL/MariaDB, and Firefox; full Common Vulnerabilities Quick-Reference Table (Terminal & UI fixes); and the 7-category Super-Niche Semifinals/Finals Compendium.
+* **Chapter 12: RHEL-Family Linux (AlmaLinux, Fedora & Rocky) and Advanced Firewalls** (`chapters/linux/rhel-almalinux-fedora.qmd`) `[Drafted]`
+  * Debian-to-RHEL translation guide (`dnf`, `rpm -Va`, `wheel`, `authselect`, `/var/log/secure`), `firewalld` zones & rich rules, standalone `nftables` egress/ingress policies, `iptables` SSH rate-limiting, and Fail2ban.
+* **Chapter 13: Enterprise Linux Server Roles & Container Security** (`chapters/linux/enterprise-services-containers.qmd`) `[Drafted]`
+  * Hardening BIND9 DNS, Postfix & Dovecot mail servers, PostgreSQL/Redis/MongoDB, SNMPv3, Squid Proxy, NFS exports (`root_squash`), and Docker/Podman container-escape auditing.
+* **Chapter 14: Enterprise Linux Hardening: MAC, Boot/Mounts, Auditd, and PKI** (`chapters/linux/mac-boot-audit-crypto.qmd`) `[Drafted]`
+  * SELinux & AppArmor enforcement/troubleshooting, GRUB2 PBKDF2 & boot flags, `/etc/fstab` (`nodev,nosuid,noexec`), core dumps, kernel module blacklisting, CIS/STIG `auditd` rulebooks, persistent `journald`, TLS 1.2/1.3, and CA trust store auditing.
+* **Chapter 15: Linux Troubleshooting & Rapid Recovery Under Pressure** (`chapters/linux/troubleshooting-recovery.qmd`) `[Drafted]`
+  * 60-second broken-service triage flow, config syntax validators, fixing stuck `apt`/`dpkg`/`dnf` locks and poisoned `/etc/hosts`, `pkexec visudo` & PAM lockout recovery, and reversing sudden Scoring Engine penalties.
 
 ## Part IV: Specialty 3 — Cisco Networking & Packet Tracer
 * **Chapter 12: Networking Foundations & The OSI / TCP-IP Models** (`chapters/cisco/osi-tcpip.qmd`) `[Planned]`

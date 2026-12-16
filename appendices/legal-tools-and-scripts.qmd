@@ -1,188 +1,768 @@
-# Legal Tools, Utilities, and Rules-Compliant Scripting Guide {#sec-legal-tools}
+# National Finals & Legal Blue-Team Tools Field Manual {#sec-legal-tools}
 
 ::: {.callout-note title="Learning Objectives"}
 By the end of this appendix, you will be able to:
-- Distinguish clearly between what is permitted during **Online Rounds** versus the strict rules of the **National Finals Competition**.
-- Leverage high-power, built-in and official vendor utilities on Windows, Ubuntu/Mint/Debian, and AlmaLinux without violating competition rules.
-- Select niche, general-purpose public blue-team tools that accelerate auditing during online rounds while avoiding prohibited CyberPatriot-specific sites or hacking tools.
-- Design safe, **audit-first** team scripts for online rounds—and memorize fast live one-liners for National Finals where pre-written scripts are banned.
+- Navigate the exact rules boundary between **Online Rounds** and the
+  **National Finals Competition (NFC)** without risking penalties.
+- Operate built-in Linux auditing, integrity, firewall, and process-hunting
+  utilities across Ubuntu, Linux Mint, Debian, and AlmaLinux.
+- Operate native Windows PowerShell cmdlets, CLI security tools, and MMC
+  consoles across Windows Desktop and Windows Server / Active Directory.
+- Recognize when external public utilities (Sysinternals, Lynis, `pspy`)
+  are permitted and deploy safe, read-only audit scripts in online rounds.
 :::
 
-## Understanding CyberPatriot's Tight Tool & Script Rules {#sec-rules-matrix}
+## Rules Boundary: Online Rounds vs. National Finals {#sec-rules-matrix}
 
-Before downloading a single tool or writing a single line of automation, memorize the exact boundary between **Online Rounds** (Round 1, Round 2, State, Semifinals) and the **National Finals Competition**. Always double-check the current season's official **Rules Book** before round day.
+At the **National Finals Competition**, you cannot rely on pre-written
+hardening scripts, USB toolkits, or unrestricted web searches. Always verify
+the current season's official **Rules Book** and NFC competitor packet before
+round day, and build your habits around this boundary:
 
-| Resource / Action | Online Rounds (R1 – Semis) | National Finals Competition |
+| Resource / Practice | Online Rounds (R1 – Semis) | National Finals (NFC) |
 | :--- | :--- | :--- |
-| **Built-in OS tools** (`PowerShell`, `ss`, `auditpol`, `dpkg -V`, `rpm -Va`) | **Allowed** | **Allowed** (Your #1 weapon!) |
-| **Team-created pre-written scripts** | **Allowed** (at team's own risk; never share between teams, even at the same school) | **STRICTLY PROHIBITED** (no electronic, online, USB, or printed scripts!) |
-| **Typing commands / short loops live from memory** | **Allowed** | **Allowed** (tests fundamental skills live) |
-| **General public IT/security docs & utilities** (Microsoft Docs, Sysinternals, Linux man pages, Lynis) | **Allowed** (never use sites created *specifically* for CyberPatriot) | **Heavily Restricted** (no electronic media/online staging; internet limited to approved sites or offline only per NFC rules) |
-| **Printed checklists / command references** | **Allowed** (must not contain shared team solutions) | **Check current NFC packet** (never include pre-written scripts on paper!) |
-| **Generative AI / AI-generated scripts during rounds** | **Strictly Prohibited** | **Strictly Prohibited** |
-| **VM Image Snapshots / Local Backups** | **Allowed** (useful rollback safety net) | Follow NFC proctor instructions (use local config backups inside the VM) |
+| **Built-in OS tools** (PowerShell, `ss`, `dpkg -V`, `rpm -Va`, `auditpol`, `resmon`) | **Allowed** | **Allowed** (Core Finals arsenal) |
+| **Team-created pre-written scripts** | **Allowed** at own risk (never share across teams, even at the same school) | **STRICTLY PROHIBITED** (no digital, online, USB, or printed scripts) |
+| **Commands & short loops typed live** | **Allowed** | **Allowed** (tests real-time mastery) |
+| **Printed non-script references** (books, checklists, command sheets) | **Allowed** (no shared team solutions) | **Check NFC packet** (never include pre-written scripts on paper) |
+| **General public IT utilities** (Sysinternals, LGPO, Lynis, `pspy`) | **Allowed** (never use CyberPatriot-specific cheat sites) | **Restricted** (only if pre-installed or explicitly permitted by NFC) |
+| **AI tools / AI-generated scripts** | **Strictly Prohibited** | **Strictly Prohibited** |
 
 ::: {.callout-warning title="Do Not Break Critical Services"}
-Never download or leave dual-use network tools (like `nmap`, `wireshark`, or `netcat`) installed on a competition VM at the end of a round—the Scoring Engine can flag them as **Unwanted Software** and deduct points or withhold full credit. Always check the README before installing any third-party package, and purge temporary auditing packages when finished.
+Never leave dual-use offensive or network-sniffing packages (such as `nmap`,
+`wireshark`, or `netcat`) installed on a competition VM at the end of a round,
+as the Scoring Engine may flag them as **Unwanted Software**. On Windows and
+Linux alike, prioritize native tools already built into the operating system.
 :::
 
 ---
 
-## Tier 1: Built-In "Living Off the Land" Defensive Arsenal (100% Legal Everywhere) {#sec-lotl-tools}
+## Linux Native Arsenal for National Finals {#sec-linux-nationals-tools}
 
-Because pre-written scripts and outside downloads are restricted or banned at the **National Finals**, elite finalists rely on powerful built-in OS tools that require zero external downloads.
+Every utility in this section ships out-of-the-box on **Ubuntu**, **Linux
+Mint**, **Debian**, and/or **AlmaLinux (RHEL)**. Master these tools so you
+never feel helpless on an offline or locked-down Finals machine.
 
-### Windows Native Power Tools
-* **PowerShell CIM & Event Cmdlets:** `Get-CimInstance` (hunts WMI persistence), `Get-WinEvent` (filters Security/System/PowerShell operational logs far faster than Event Viewer), `Get-ScheduledTask`, `Get-NetTCPConnection`, `Get-SmbShare`, `Get-SmbShareAccess`, `Get-LocalGroupMember`, `Get-MpPreference`.
-* **Built-In CLI Auditors:**
-  * `auditpol /get /category:*` — Audits and configures **Advanced Audit Policy** instantly.
-  * `secedit /export /cfg C:\secpol.inf` — Exports the entire Local Security Policy to a readable text file for rapid review.
-  * `netsh advfirewall show allprofiles` — Inspects all firewall profiles and rules.
-  * `icacls <path>` — Audits and repairs NTFS file/folder ACLs.
-  * `sfc /scannow` & `dism /online /cleanup-image /checkhealth` — Verifies Windows system binary integrity.
-  * `fltmc` — Lists loaded filesystem minifilter drivers (helps spot suspicious drivers).
-  * `quser` / `qwinsta` / `net session` — Lists active interactive and SMB sessions.
+### 1. Network, Sockets, Routing & Raw Firewall Truth
 
-### Linux Native Power Tools (Ubuntu, Mint, Debian, and AlmaLinux)
-* **Package & Binary Integrity:** `dpkg -V` (Debian/Ubuntu/Mint) and `rpm -Va` (AlmaLinux/RHEL) verify every packaged system file's checksum, permissions, and owner against distro metadata.
-* **Deep `systemd` Auditing:** `systemctl cat <unit>` (reveals drop-ins and `ExecStart`), `systemd-analyze security` (scores every running daemon's sandboxing exposure!), `systemctl list-timers --all`, `journalctl -p err -b`.
-* **Hidden Privilege Hunters:** `getcap -r / 2>/dev/null` (POSIX capabilities), `getfacl -R -s /etc 2>/dev/null` (hidden ACLs), `lsattr` (immutable `+i` files), `findmnt` (check `noexec,nosuid,nodev` mount flags).
-* **Effective Config Dumpers:** `sshd -T` (shows *actual* SSH config after all `.d/` overrides), `testparm -s` (Samba), `apache2ctl -S` (Apache virtual hosts), `sysctl -a` (live kernel parameters), `nft list ruleset` (raw firewall truth).
+#### `ss` (Socket Statistics)
+Replaces deprecated `netstat` and queries the Linux kernel directly for
+listening ports and active Red Team Command-and-Control (C2) callbacks.
+
+* **Key Flags:** `-t` (TCP), `-u` (UDP), `-l` (listening), `-p` (owning
+  process/PID), `-n` (numeric IPs/ports—fast, no DNS delay), `-e` (extended
+  UID/inode info).
+* **What to Look For:** Unknown high ports listening on `0.0.0.0` or `[::]`,
+  or outbound `ESTABLISHED` connections from interpreters (`python3`, `bash`,
+  `sh`, `perl`, `php`, `curl`) to unfamiliar internal or external IPs.
+
+```bash
+# List all listening TCP/UDP sockets with owning PIDs and UIDs
+sudo ss -tulpne
+
+# Hunt active outbound/inbound established connections (spot C2 shells)
+sudo ss -tupn state established
+
+# Filter connections targeting a specific suspicious port (e.g., 4444)
+sudo ss -tupn 'dport = :4444 or sport = :4444'
+```
+
+#### `nft` & `iptables` (Raw Kernel Firewall Inspection)
+Both `ufw` (Debian/Ubuntu/Mint) and `firewalld` (AlmaLinux) are front-ends.
+A Red Team operator can inject raw rules directly into `nftables` or
+`iptables` that **`ufw status` will never show**—such as secretly allowing
+port 1337 or dropping your scoring engine traffic.
+
+```bash
+# Inspect the complete live nftables ruleset (the ground truth)
+sudo nft list ruleset
+
+# Inspect legacy/compatibility iptables filter and NAT tables
+sudo iptables -S
+sudo iptables -t nat -S
+
+# Check AlmaLinux firewalld active zones and rich rules
+sudo firewall-cmd --list-all-zones
+```
+
+#### `tcpdump` (CLI Packet Capture Without Wireshark)
+When `wireshark` is prohibited or missing, `tcpdump` lets you verify whether
+the Scoring Engine is reaching your web/FTP server or spot repeating Red Team
+beacons in real time.
+
+```bash
+# Watch live non-SSH traffic across all interfaces (stop after 50 packets)
+sudo tcpdump -ni any -c 50 'not port 22'
+
+# Spot suspicious DNS tunneling or beaconing on port 53
+sudo tcpdump -ni any -c 40 'port 53'
+
+# Watch traffic to/from a suspected Red Team IP
+sudo tcpdump -ni any host 10.10.99.5
+```
+
+#### `ip` (Interfaces, Routes & Neighbor Table)
+Check for rogue secondary IP addresses, altered default gateways, or ARP
+anomalies:
+
+```bash
+ip -br a        # Brief list of all interfaces and IPs
+ip route        # Verify default gateway has not been hijacked
+ip neigh        # Inspect ARP / IPv6 neighbor cache
+```
 
 ---
 
-## Tier 2: Super-Good & Niche Legal Public Utilities (Online Rounds & Training) {#sec-niche-public-tools}
+### 2. Processes, `/proc`, Active Sessions & Fileless Malware
 
-These are respected, **general-purpose** enterprise system-administration and blue-team utilities—not CyberPatriot-specific cheat sites—that dramatically speed up deep vulnerability hunting during online rounds (and are indispensable for training).
+#### The `/proc/<PID>/` Virtual Filesystem
+When `ss` or `ps` gives you a suspicious PID, `/proc/<PID>/` reveals its
+exact binary, command line, environment variables, and open file handles—even
+if the attacker tried to disguise its process name (`argv[0]` spoofing).
 
-### Windows Blue-Team & Niche Utilities
+```bash
+# Replace 1234 with the suspicious PID
+sudo ls -la /proc/1234/exe             # Actual binary on disk!
+sudo tr '\0' ' ' < /proc/1234/cmdline  # Exact launch arguments
+sudo tr '\0' '\n' < /proc/1234/environ # Environment (check LD_PRELOAD)
+sudo ls -la /proc/1234/fd              # Open files, pipes, and sockets
+```
 
-| Tool | Source / Maker | Why It's Niche & High-Leverage |
-| :--- | :--- | :--- |
-| **Sysinternals Autoruns** (`autoruns.exe` / `autorunsc.exe`) | Microsoft Sysinternals | Shows *every* Windows persistence location in one view: Registry Run keys, Scheduled Tasks, Services, WMI, Winlogon, LSA Providers, Print Monitors, and AppInit DLLs—with one-click **Hide Microsoft Entries** and digital signature verification. |
-| **Sysinternals Process Explorer** | Microsoft Sysinternals | Replaces Task Manager; reveals process trees, loaded DLLs, command lines, unsigned binaries, and parent/child relationships of injected malware. |
-| **Sysinternals TCPView** | Microsoft Sysinternals | Live graphical view of every TCP/UDP socket, local/remote IP, port, and owning process—spots hidden backdoors in seconds. |
-| **Sysinternals Sigcheck** | Microsoft Sysinternals | CLI scanner (`sigcheck -e -u -s C:\Windows\System32`) that finds **unsigned executable files** hiding inside system folders. |
-| **Sysinternals AccessChk** | Microsoft Sysinternals | Finds weak NTFS permissions, unquoted/writable service binaries (`accesschk -uwcqv "Users" *`), and writable Registry keys—classic Semifinals traps. |
-| **Sysinternals Streams** | Microsoft Sysinternals | Scans for hidden NTFS **Alternate Data Streams (ADS)** (`streams -s C:\Users`) used in advanced Forensics Questions and malware staging. |
-| **Microsoft LGPO.exe & Policy Analyzer** | Microsoft Security Compliance Toolkit | Official Microsoft tools to inspect, compare, and cleanly apply Local Group Policy and Microsoft Security Baselines without manual GUI clicking. |
-| **System Informer** *(formerly Process Hacker)* | Open Source (`systeminformer.sourceforge.io`) | Deeper kernel-level visibility than Process Explorer—exposes hidden handles, memory strings, injected threads, and suspicious services. |
-| **Everything** | Voidtools | Indexes the entire NTFS filesystem in 2 seconds; instantly locates prohibited `.mp3`/`.mp4` files, plaintext `passwords.txt`, or hidden scripts across all user folders. |
+::: {.callout-important title="National Finals Depth"}
+If `ls -la /proc/<PID>/exe` ends with **`(deleted)`**, the Red Team executed
+an implant and immediately deleted its binary from disk so file scanners
+cannot see it. You can still inspect it via `/proc/<PID>/fd` or copy its
+executable out of memory (`/proc/<PID>/exe`) for an Incident Report before
+killing the PID with `sudo kill -9 <PID>`.
+:::
 
-### Linux Blue-Team & Niche Utilities
+#### `ps` & `pstree` (Process Tree Anomaly Hunting)
+Look for impossible parent-child chains: `apache2`, `nginx`, or `mysqld`
+should **never** spawn `/bin/sh`, `/bin/bash`, `python3`, or `nc`.
 
-| Tool | Install / Source | Why It's Niche & High-Leverage |
-| :--- | :--- | :--- |
-| **Lynis** | `sudo apt install lynis` (or CISOfy) | Open-source enterprise Linux auditor (`sudo lynis audit system`). Generates a detailed report highlighting obscure CIS/STIG gaps: kernel hardening, PAM, compiler restrictions, umask, banner, mount options, and service flaws. |
-| **`pspy`** | Open Source (Dominic Breuker, GitHub) | **Super-niche live-defense gem:** Monitors Linux processes via `inotify`/procfs **without needing root or polling gaps**, catching short-lived 1-second cron jobs and Red Team scripts that vanish before `ps aux` sees them. |
-| **`debsums`** | `sudo apt install debsums` | Audits MD5 checksums of every installed Debian/Ubuntu/Mint package (`sudo debsums -c`) to catch trojanized binaries or altered files. |
-| **`rkhunter` & `chkrootkit`** | `sudo apt install rkhunter chkrootkit` | Rapidly scans for known userland rootkits, suspicious `/dev` hidden files, altered system commands, and promiscuous network interfaces. |
-| **`auditd` + `aureport`** | `sudo apt install auditd` | Enterprise kernel auditing daemon. Once rules are loaded, `aureport -au` (auth summary) and `aureport -x` (executed commands) reconstruct attacker timelines fast. |
-| **`AIDE`** | `sudo apt install aide` | File Integrity Monitoring (FIM) database—snapshots hashes of `/etc`, `/bin`, `/sbin`, `/usr/bin` early so you can detect any file modified later in a round. |
+```bash
+# Full process forest with exact start times and owning users
+ps -eo pid,ppid,user,lstart,cmd --forest
+
+# Find all processes running as root or a web user (www-data / apache)
+ps -fu www-data,apache,nginx 2>/dev/null
+```
+
+#### `lsof` (List Open Files & Deleted Binaries)
+If installed, `lsof` bridges network sockets, files, and running processes:
+
+```bash
+# Show every running process holding a DELETED file open (fileless hunt!)
+sudo lsof +L1
+
+# Show every network connection and listening socket
+sudo lsof -i -P -n
+
+# Show every file and socket opened by a specific user
+sudo lsof -u suspicioususer
+```
+
+#### `w`, `who`, `last`, `faillock` (Session & Login Control)
+Remember: changing a user's password does **not** disconnect an attacker's
+already-open SSH session.
+
+```bash
+w                                # Who is logged in and running what NOW
+last -ai | head -n 25            # Recent logins with source IP addresses
+lastb -ai | head -n 25           # Failed login attempts (brute-force hunt)
+sudo faillock                    # View current pam_faillock failure counts
+
+# Immediately kill an unauthorized attacker terminal (e.g., pts/2)
+sudo pkill -KILL -t pts/2
+```
+
+---
+
+### 3. Services, Persistence & Log Forensics
+
+#### `systemctl` & `systemd-analyze`
+Beyond `stop` and `disable`, **`systemctl mask`** symlinks a malicious unit
+to `/dev/null` so neither boot scripts nor Red Team cron jobs can restart it.
+
+```bash
+# List running services and ALL scheduled timers (stealth cron alternative)
+systemctl list-units --type=service --state=running
+systemctl list-timers --all --no-pager
+
+# Read a unit file PLUS every hidden .d/ override drop-in attached to it
+systemctl cat ssh.service
+
+# Permanently block a rogue service from restarting
+sudo systemctl stop evil.service
+sudo systemctl mask evil.service
+
+# Score sandboxing exposure of all running services (niche hardening guide)
+systemd-analyze security --no-pager
+```
+
+#### `journalctl` (Universal Systemd Log Forensics)
+Debian 12 and AlmaLinux do not always populate `/var/log/auth.log` by default;
+`journalctl` works on every modern competition distro.
+
+```bash
+# Inspect SSH auth events from the last 30 minutes
+sudo journalctl -u ssh -u sshd --since "30 min ago" --no-pager
+
+# Track every sudo command executed since boot
+sudo journalctl _COMM=sudo -b --no-pager
+
+# Spot recent service crashes or security errors
+sudo journalctl -p err --since "1 hour ago" --no-pager
+```
+
+#### `auditctl`, `ausearch`, and `aureport` (Kernel Auditing)
+When `auditd` is active (standard on AlmaLinux and upper-round Ubuntu/Debian),
+it records tamper-resistant kernel telemetry even if an attacker clears
+`.bash_history`.
+
+```bash
+# Check currently loaded kernel audit rules
+sudo auditctl -l
+
+# Add live watches on identity files and sudoers (without reboot)
+sudo auditctl -w /etc/shadow -p wa -k identity
+sudo auditctl -w /etc/sudoers.d/ -p wa -k priv_esc
+
+# Summarize authentication events and executed binaries
+sudo aureport -au --summary
+sudo aureport -x --summary
+sudo ausearch -k identity -ts recent
+```
+
+---
+
+### 4. Integrity, Hidden Permissions & Stealth Escalation
+
+#### `dpkg -V` (Debian/Ubuntu/Mint) & `rpm -Va` (AlmaLinux/RHEL)
+These verify every packaged file on disk against the distro's cryptographic
+manifest. If a Red Team trojanizes `/usr/bin/sudo`, `/usr/sbin/sshd`, or a
+PAM `.so` module, these commands catch it immediately.
+
+* **Decoding Output Flags:**
+  * `5` = Checksum/digest changed (**critical red flag** on binaries in
+    `/bin`, `/sbin`, `/usr/bin`, `/usr/lib`).
+  * `S` = File size changed; `M` = Mode/permissions changed; `U`/`G` = Owner
+    or group changed; `c` = Configuration file (edits in `/etc` are expected).
+
+```bash
+# Debian / Ubuntu / Linux Mint: flag altered packaged files (ignore /etc)
+sudo dpkg -V | grep -v ' c '
+
+# AlmaLinux / RHEL: verify all packages (filter to changed checksums/modes)
+sudo rpm -Va | grep -E '^..5|^.M'
+
+# Reinstall a tampered package cleanly (Debian family vs. AlmaLinux)
+sudo apt install --reinstall openssh-server
+sudo dnf reinstall openssh-server
+```
+
+#### `getcap` / `setcap`, `getfacl` / `setfacl`, and `lsattr` / `chattr`
+Three stealth Linux mechanisms invisible in normal `ls -l` checks:
+
+```bash
+# 1. Hunt POSIX file capabilities (e.g., cap_setuid+ep on python3 or tar)
+sudo getcap -r / 2>/dev/null
+sudo setcap -r /path/to/abused_binary
+
+# 2. Hunt hidden POSIX ACLs inside /etc and web roots (skips normal files)
+sudo getfacl -R -s /etc /var/www 2>/dev/null
+sudo setfacl -b /path/to/file
+
+# 3. Hunt and strip immutable (+i) or append-only (+a) locks
+sudo lsattr /etc/passwd /etc/shadow /etc/crontab /etc/ld.so.preload 2>/dev/null
+sudo chattr -i /path/to/locked_file
+```
+
+#### `find` & `diff` (Live Baselining & Webshell Hunting)
+In Minutes 0–3 of Finals, snapshot `/etc` and `/var/www` into a root-only
+folder so `diff` instantly exposes every Red Team modification later.
+
+```bash
+# Minute-2 baseline backup (root-only permissions)
+sudo mkdir -m 700 /root/.baseline
+sudo cp -a /etc /root/.baseline/etc
+sudo cp -a /var/www /root/.baseline/www 2>/dev/null
+
+# Two hours later: spot EVERY file modified or dropped by Red Team
+sudo diff -rq /root/.baseline/etc /etc | head -n 40
+sudo diff -rq /root/.baseline/www /var/www
+
+# Hunt files modified in the last 30 min inside web roots or /tmp
+sudo find /var/www /tmp /var/tmp -type f -mmin -30 -ls 2>/dev/null
+
+# Hunt SUID/SGID binaries and world-writable files
+sudo find / -xdev -perm /6000 -type f 2>/dev/null
+sudo find / -xdev -type f -perm -0002 2>/dev/null
+```
+
+---
+
+### 5. Effective Config Dumpers & Mandatory Access Control (SELinux / AppArmor)
+
+Never assume the main config file tells the whole story—always validate the
+**effective** merged configuration, and keep MAC enforcing:
+
+```bash
+# Dump effective OpenSSH config (catches /etc/ssh/sshd_config.d/ overrides)
+sudo sshd -t && sudo sshd -T | grep -iE \
+  "permitrootlogin|permitemptypasswords|strictmodes|authorizedkeyscommand"
+
+# Validate Samba, Apache2, and Nginx configs before restarting
+testparm -s 2>/dev/null
+sudo apache2ctl configtest 2>/dev/null || sudo httpd -t 2>/dev/null
+sudo nginx -t 2>/dev/null
+
+# Ubuntu / Debian / Mint: verify AppArmor profiles are enforcing
+sudo aa-status
+
+# AlmaLinux / RHEL: verify SELinux is Enforcing and fix web-root contexts
+getenforce
+sudo setenforce 1
+sudo restorecon -Rv /var/www/html 2>/dev/null
+```
+
+---
+
+## Windows Native Arsenal for National Finals {#sec-windows-nationals-tools}
+
+On Windows 10/11 and Windows Server (including Active Directory Domain
+Controllers), **PowerShell**, built-in CLI tools, and **MMC snap-ins** give
+you deep visibility without downloading a single executable.
 
 ::: {.callout-tip title="Competition Pro Tip"}
-If you install `lynis`, `debsums`, or `plocate` during an online round to hunt vulnerabilities, note them in your changelog and consider purging them (`sudo apt purge <tool> && sudo apt autoremove -y`) once your audit finishes if the README strictly restricts unauthorized software.
+In Windows PowerShell, `sc` is an alias for `Set-Content`, **not** the
+Service Control tool. Always type **`sc.exe`** (with `.exe`) in PowerShell
+when querying or modifying Windows services.
 :::
+
+### 1. PowerShell Native Blue-Team Cmdlets
+
+#### Network, Firewall & SMB Auditing
+```powershell
+# Active outbound/inbound TCP connections mapped to Process Name & Path
+Get-NetTCPConnection -State Established |
+  Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort,
+    OwningProcess,
+    @{N='Name';E={(Get-Process -Id $_.OwningProcess -EA 0).Name}},
+    @{N='Path';E={(Get-Process -Id $_.OwningProcess -EA 0).Path}} |
+  Format-Table -AutoSize
+
+# All listening TCP ports mapped to owning processes
+Get-NetTCPConnection -State Listen |
+  Sort-Object LocalPort |
+  Select-Object LocalAddress, LocalPort, OwningProcess,
+    @{N='Name';E={(Get-Process -Id $_.OwningProcess -EA 0).Name}} |
+  Format-Table -AutoSize
+
+# Check Firewall profile states and default Inbound/Outbound actions
+Get-NetFirewallProfile |
+  Select-Object Name, Enabled, DefaultInboundAction, DefaultOutboundAction
+
+# List Enabled Inbound Allow rules (spot rogue Red Team firewall holes)
+Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow |
+  Select-Object DisplayName, Profile | Format-Table -AutoSize
+
+# Audit SMB shares, share permissions, SMBv1 status, and signing
+Get-SmbShare
+Get-SmbShare | ForEach-Object { Get-SmbShareAccess -Name $_.Name }
+Get-SmbServerConfiguration |
+  Select-Object EnableSMB1Protocol, RequireSecuritySignature, EncryptData
+```
+
+#### Identity, Local Groups & Active Directory (Server)
+```powershell
+# Audit local accounts and Administrators group
+Get-LocalUser |
+  Select-Object Name, Enabled, PasswordRequired, PasswordLastSet
+Get-LocalGroupMember -Group "Administrators"
+
+# Active Directory: inspect Domain Admins, Enterprise Admins, and policies
+Get-ADGroupMember -Identity "Domain Admins" | Select-Object Name, SamAccountName
+Get-ADGroupMember -Identity "Enterprise Admins" | Select-Object Name, SamAccountName
+Get-ADDefaultDomainPasswordPolicy
+
+# Active Directory: spot accounts with PasswordNeverExpires or No PreAuth
+Get-ADUser -Filter * -Properties PasswordNeverExpires, DoesNotRequirePreAuth |
+  Where-Object { $_.PasswordNeverExpires -or$_.DoesNotRequirePreAuth } |
+  Select-Object SamAccountName, PasswordNeverExpires, DoesNotRequirePreAuth
+```
+
+#### Stealth Persistence & Credential-Theft Hunting
+```powershell
+# 1. Hunt WMI Permanent Event Subscriptions (invisible in Task Scheduler)
+Get-CimInstance -Namespace root\subscription -ClassName __EventFilter
+Get-CimInstance -Namespace root\subscription -ClassName __EventConsumer
+Get-CimInstance -Namespace root\subscription `
+  -ClassName __FilterToConsumerBinding
+
+# 2. Hunt Registry Run / RunOnce and Winlogon Shell/Userinit hijacks
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+Get-ItemProperty "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" |
+  Select-Object Shell, Userinit
+
+# 3. Hunt IFEO Sticky Keys / Utilman Debugger backdoors
+Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options" |
+  ForEach-Object { Get-ItemProperty $_.PSPath } |
+  Where-Object { $_.Debugger } | Select-Object PSChildName, Debugger
+
+# 4. Hunt LSA Password Filters & SSPs (Red Team password stealers)
+Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" |
+  Select-Object "Notification Packages", "Security Packages"
+
+# 5. Hunt non-Microsoft Scheduled Tasks and their exact actions
+Get-ScheduledTask | Where-Object { $_.TaskPath -notlike "\Microsoft\*" } |
+  Select-Object TaskPath, TaskName, State,
+    @{N='Exec';E={$_.Actions.Execute}},
+    @{N='Args';E={$_.Actions.Arguments}} | Format-List
+
+# 6. Hunt running Services with suspicious or non-System32 binary paths
+Get-CimInstance Win32_Service |
+  Where-Object { $_.State -eq "Running" -and $_.PathName -notlike "*System32*" } |
+  Select-Object Name, StartName, PathName | Format-Table -AutoSize
+```
+
+#### Windows Defender & Digital Signature Verification
+Red Team operators frequently add `C:\` or `powershell.exe` to **Windows
+Defender Exclusions** so their implants run undetected without turning
+Defender visibly "Off."
+
+```powershell
+# Check Defender health AND hunt planted Red Team exclusions!
+Get-MpComputerStatus |
+  Select-Object AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled
+Get-MpPreference |
+  Select-Object ExclusionPath, ExclusionProcess, ExclusionExtension,
+    DisableRealtimeMonitoring
+
+# Remove a rogue exclusion path (example)
+Remove-MpPreference -ExclusionPath "C:\Temp"
+
+# Verify digital signatures of executables in a suspicious folder
+Get-ChildItem "C:\ProgramData" -Include *.exe,*.dll -Recurse -EA 0 |
+  Get-AuthenticodeSignature |
+  Where-Object { $_.Status -ne "Valid" } |
+  Select-Object Path, Status
+```
+
+#### High-Speed Event Log Forensics (`Get-WinEvent`)
+Use `Get-WinEvent` instead of clicking through Event Viewer when hunting
+live intrusions. Memorize these critical Windows Event IDs:
+
+| Log Name | Event ID | Meaning (What You Catch) |
+| :--- | :--- | :--- |
+| **Security** | `4624` / `4625` | Successful logon / Failed logon (brute-force & lateral movement) |
+| **Security** | `4720` / `4728` / `4732` | New user created / Added to global or local security group |
+| **Security** | `4698` / `1102` | Scheduled task created / Security audit log cleared! |
+| **System** | `7045` | New Windows Service installed (classic Red Team persistence) |
+| **PowerShell/Operational** | `4104` | Script Block Logging (captures decoded PowerShell payloads) |
+
+```powershell
+# Last 15 newly installed services (Event ID 7045)
+Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045} -MaxEvents 15 |
+  Format-List TimeCreated, Message
+
+# Recent user creation or privileged group changes
+Get-WinEvent -FilterHashtable @{
+  LogName='Security'; Id=4720,4728,4732,4698
+} -MaxEvents 20 | Select-Object TimeCreated, Id, Message | Format-List
+
+# Recent PowerShell Script Block events (spot encoded Red Team commands)
+Get-WinEvent -FilterHashtable @{
+  LogName='Microsoft-Windows-PowerShell/Operational'; Id=4104
+} -MaxEvents 10 | Format-List TimeCreated, Message
+```
 
 ---
 
-## Tier 3: Rules-Compliant Scripting (Online Rounds) vs. Live One-Liners (Nationals) {#sec-scripting-guide}
+### 2. Essential Built-In Windows CLI Utilities
 
-### Golden Rule of CyberPatriot Scripting: Audit First, Never Blindly Auto-Fix
-Scripts that blindly delete users, overwrite `/etc/ssh/sshd_config`, or disable services cause catastrophic penalties. During **Online Rounds**, write your team's own **read-only audit script** that prints every anomaly to one clean screen so a human verifies each finding against the README before fixing it.
+These work in both **Command Prompt (`cmd.exe`)** and **PowerShell** and are
+often faster than PowerShell for targeted auditing:
 
-#### Sample Read-Only Linux Audit Blueprint (Online Rounds Only)
+* **`netsh interface portproxy` (Super-Niche Red Team Trap):** Red Team uses
+  Windows' built-in port proxy to silently tunnel traffic across network
+  segments through your host—completely invisible in `services.msc`.
+  ```powershell
+  netsh interface portproxy show all
+  # Delete a rogue portproxy rule if found
+  netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=8888
+  ```
+* **`auditpol` (Rapid Advanced Audit Policy):** Checking and enabling
+  granular Security auditing in 10 seconds instead of clicking through dozens
+  of Group Policy subcategories:
+  ```powershell
+  auditpol /get /category:*
+  auditpol /set /subcategory:"Logon" /success:enable /failure:enable
+  auditpol /set /subcategory:"Account Lockout" /success:enable /failure:enable
+  auditpol /set /subcategory:"File Share" /success:enable /failure:enable
+  ```
+* **`secedit` (Local Security Policy Dump & Verify):**
+  ```powershell
+  # Export entire Local Security Policy to plain text for quick auditing
+  secedit /export /cfg C:\Windows\Temp\secpol.inf
+  notepad C:\Windows\Temp\secpol.inf
+  ```
+* **`icacls` & `takeown` (NTFS Permission Auditing & Repair):**
+  ```powershell
+  # Inspect NTFS permissions on a sensitive share or web folder
+  icacls "C:\inetpub\wwwroot"
+
+  # Remove overly broad Everyone write access cleanly
+  icacls "C:\Shares\Exec" /remove:g Everyone
+  ```
+* **`sc.exe` (Deep Service & SDDL Inspection):**
+  ```powershell
+  sc.exe qc w3svc          # Inspect exact BinaryPath, start type, account
+  sc.exe sdshow w3svc      # View SDDL ACL (catch writable service traps)
+  sc.exe config TlntSvr start= disabled
+  ```
+* **`quser`, `logoff`, `net session`, `net share` (Live Session & Share Control):**
+  ```powershell
+  quser                    # List active RDP/console sessions and Session IDs
+  logoff 2                 # Immediately disconnect unauthorized Session ID 2
+  net session              # List incoming SMB connections from remote hosts
+  net share                # Spot hidden administrative shares (e.g., Private$)
+  ```
+* **`driverquery`, `fltmc`, `sfc`, `certutil` (Drivers, Integrity & Decoding):**
+  ```powershell
+  driverquery /v /si | findstr /i "FALSE"  # Hunt unsigned kernel drivers
+  fltmc                                    # Inspect filesystem minifilters
+  sfc /scannow                             # Repair tampered OS system files
+  gpresult /r                              # Verify effective applied GPOs
+  certutil -decode encoded.txt decoded.txt # Native Base64 decoder
+  ```
+
+---
+
+### 3. Built-In Windows GUI & MMC Consoles
+
+Press **`Win + R`** and type these run commands directly to jump past slow
+Start Menu searches:
+
+| Run Command | Console Name | Primary Nationals Use Case |
+| :--- | :--- | :--- |
+| `resmon.exe` | **Resource Monitor** | Built-in live replacement for TCPView—Network tab shows live TCP sockets, listening ports, and firewall status per PID. |
+| `lusrmgr.msc` | Local Users & Groups | Audit local accounts, password flags, and group membership on non-DC hosts. |
+| `secpol.msc` | Local Security Policy | Password policy, lockout policy, User Rights Assignment, Security Options. |
+| `gpedit.msc` | Local Group Policy Editor | Computer/User Administrative Templates, Defender, RDP, WinRM, AutoPlay. |
+| `gpmc.msc` | Group Policy Management | Manage and enforce Domain GPOs across OUs on Windows Server DCs. |
+| `dsa.msc` | Active Directory Users & Computers | Audit AD users, Domain Admins, OUs, and **View > Advanced Features** for `AdminSDHolder`. |
+| `wf.msc` | Windows Defender Firewall | Granular Inbound/Outbound rules, logging, and profile lockdown. |
+| `services.msc` | Services | Audit startup types, Log On As accounts, and stop unauthorized services. |
+| `taskschd.msc` | Task Scheduler | Inspect non-Microsoft tasks, triggers, and hidden actions. |
+| `fsmgmt.msc` | Shared Folders | Audit active SMB shares, open remote sessions, and open files live. |
+| `inetmgr` | IIS Manager | Harden websites, bindings, directory browsing, SSL/TLS, and logging. |
+| `certlm.msc` | Local Machine Certificates | Hunt rogue root CA certificates planted by Red Team for MITM attacks. |
+| `eventvwr.msc` | Event Viewer | Create Custom Views filtering critical Security/System/PowerShell IDs. |
+
+---
+
+## Public Enterprise Utilities (Online Rounds & Pre-Staged Finals Only) {#sec-niche-public-tools}
+
+These respected, general-purpose enterprise utilities are legal during
+**Online Rounds** (Round 1 through Semifinals) and training, provided you
+never violate README software rules. At **National Finals**, use them **only**
+if they are pre-installed by competition officials or explicitly permitted
+by the NFC rules packet.
+
+### Windows Public Utilities
+* **Microsoft Sysinternals Suite:**
+  * **`Autoruns` (`autorunsc.exe`):** Unified view of every Windows
+    persistence hook (Run keys, Services, Scheduled Tasks, WMI, LSA,
+    Winlogon, AppInit DLLs, Print Monitors) with **Hide Microsoft Entries**
+    and signature verification.
+  * **`Process Explorer` (`procexp.exe`):** Exposes process trees, loaded
+    DLLs, command lines, and injected unsigned binaries.
+  * **`TCPView` (`tcpview.exe`):** Live socket monitor with instant process
+    kill and close-connection controls.
+  * **`Sigcheck` (`sigcheck.exe`):** CLI unsigned binary hunter
+    (`sigcheck -e -u -s C:\Windows\System32`).
+  * **`AccessChk` (`accesschk.exe`):** Audits weak NTFS/service/registry ACLs
+    (`accesschk -uwcqv "Users" *`).
+  * **`Streams` (`streams.exe`):** Detects hidden NTFS **Alternate Data
+    Streams (ADS)** (`streams -s C:\Users`).
+* **Microsoft LGPO.exe & Policy Analyzer:** Official Microsoft Security
+  Compliance Toolkit utilities to compare and apply clean Group Policy
+  baselines.
+* **System Informer** *(formerly Process Hacker)*: Deep kernel/handle/memory
+  inspection beyond Process Explorer.
+* **Everything (Voidtools):** Instant NTFS filename index to catch prohibited
+  media, plaintext password files, and rogue scripts in seconds.
+
+### Linux Public Utilities
+* **`lynis`:** Enterprise CIS/STIG host auditor (`sudo lynis audit system`)
+  that surfaces obscure kernel, PAM, compiler, banner, mount, and daemon
+  weaknesses.
+* **`pspy`:** Monitors Linux processes via `inotify`/procfs without polling
+  blind spots—catches short-lived 1-second cron jobs and Red Team scripts
+  that vanish before `ps` ever sees them.
+* **`debsums`:** Verifies MD5 checksums of installed Debian/Ubuntu/Mint
+  packages (`sudo debsums -c`).
+* **`rkhunter` / `chkrootkit`:** Scans for known userland rootkits, suspicious
+  `/dev` files, and promiscuous interfaces.
+* **`aide`:** File Integrity Monitoring (FIM) database to baseline `/etc`,
+  `/bin`, and `/usr/bin` early and detect later modifications.
+
+---
+
+## Online-Round Read-Only Audit Blueprints vs. Finals Live One-Liners {#sec-scripting-guide}
+
+### Online Rounds Only: Audit-First Script Philosophy
+During **Online Rounds**, never run scripts that blindly delete users or
+overwrite service configs. Build your own team's **read-only audit script**
+that summarizes anomalies cleanly so a teammate verifies every fix against
+the README.
+
+#### Linux Read-Only Audit Blueprint (Online Rounds ONLY)
 ```bash
 #!/usr/bin/env bash
-# Audit-only reconnaissance script (Online Rounds ONLY — NEVER bring to Nationals!)
-# Reads system state without modifying any configuration.
+# ONLINE ROUNDS ONLY — NEVER bring pre-written scripts to National Finals!
 
-echo "=== 1. HUMAN ACCOUNTS (UID >= 1000) & UID 0 ==="
-awk -F: '$3 >= 1000 && $3 < 65534 {print $1, "UID:"$3, "Shell:"$7}' /etc/passwd
-echo "UID 0 accounts:"; awk -F: '$3 == 0 {print $1}' /etc/passwd
+echo "=== 1. HUMAN ACCOUNTS & UID 0 ==="
+awk -F: '$3 >= 1000 && $3 < 65534 {print $1,$3,$7}' /etc/passwd
+echo "UID 0:"; awk -F: '$3 == 0 {print $1}' /etc/passwd
 
 echo "=== 2. PRIVILEGED GROUPS ==="
 getent group sudo wheel adm admin docker lxd disk shadow 2>/dev/null
 
 echo "=== 3. SUDOERS & DROP-INS ==="
 sudo ls -la /etc/sudoers.d/
-sudo grep -rnE "NOPASSWD|!authenticate" /etc/sudoers /etc/sudoers.d/ 2>/dev/null
+sudo grep -rnE "NOPASSWD|!authenticate" \
+  /etc/sudoers /etc/sudoers.d/ 2>/dev/null
 
-echo "=== 4. SHADOW HASHES & PERMS ==="
+echo "=== 4. SHADOW PERMS & WEAK HASHES ==="
 sudo ls -l /etc/shadow /etc/gshadow
-sudo awk -F: '($2 == "" || $2 ~ /^\$1\$/ || length($2) == 13) {print "WEAK/EMPTY HASH:", $1}' /etc/shadow
+sudo awk -F: '($2=="" || $2~/^\$1\$/ || length($2)==13) {print "WEAK:",$1}' \
+  /etc/shadow
 
-echo "=== 5. LISTENING SOCKETS ==="
+echo "=== 5. SOCKETS, TIMERS & LD.SO.PRELOAD ==="
 sudo ss -tulpn
-
-echo "=== 6. CRON, TIMERS & LD.SO.PRELOAD ==="
-cat /etc/crontab
-sudo ls -la /etc/cron.d/ /var/spool/cron/crontabs/ 2>/dev/null
 systemctl list-timers --all --no-pager
-[ -f /etc/ld.so.preload ] && echo "ALERT: /etc/ld.so.preload EXISTS!" && cat /etc/ld.so.preload
+[ -f /etc/ld.so.preload ] && echo "ALERT: ld.so.preload!" && \
+  cat /etc/ld.so.preload
 
-echo "=== 7. CAPABILITIES & EFFECTIVE SSH ==="
+echo "=== 6. CAPABILITIES & EFFECTIVE SSH ==="
 sudo getcap -r / 2>/dev/null
-sudo sshd -T 2>/dev/null | grep -iE "permitrootlogin|permitemptypasswords|strictmodes|x11forwarding"
+sudo sshd -T 2>/dev/null | \
+  grep -iE "permitrootlogin|permitemptypasswords|strictmodes"
 ```
 
-#### Sample Read-Only Windows Audit Blueprint (PowerShell — Online Rounds Only)
+#### Windows Read-Only Audit Blueprint (Online Rounds ONLY)
 ```powershell
-# Audit-only reconnaissance script (Online Rounds ONLY — NEVER bring to Nationals!)
+# ONLINE ROUNDS ONLY — NEVER bring pre-written scripts to National Finals!
 
-Write-Host "=== 1. LOCAL USERS & ADMINISTRATORS ===" -ForegroundColor Cyan
-Get-LocalUser | Select-Object Name, Enabled, PasswordRequired, PasswordLastSet | Format-Table -AutoSize
-Get-LocalGroupMember -Group "Administrators" | Format-Table -AutoSize
+Write-Host "=== 1. LOCAL USERS & ADMINS ===" -ForegroundColor Cyan
+Get-LocalUser | Select-Object Name, Enabled, PasswordRequired
+Get-LocalGroupMember -Group "Administrators"
 
-Write-Host "=== 2. LISTENING PORTS & OWNING PROCESSES ===" -ForegroundColor Cyan
-Get-NetTCPConnection -State Listen | Select-Object LocalAddress, LocalPort, OwningProcess, @{N='Process';E={(Get-Process -Id $_.OwningProcess -EA SilentlyContinue).Name}} | Sort-Object LocalPort | Format-Table -AutoSize
+Write-Host "=== 2. LISTENING & ESTABLISHED SOCKETS ===" -ForegroundColor Cyan
+Get-NetTCPConnection -State Listen,Established |
+  Select-Object State, LocalPort, RemoteAddress, RemotePort, OwningProcess |
+  Sort-Object State, LocalPort | Format-Table -AutoSize
 
-Write-Host "=== 3. NON-MICROSOFT SCHEDULED TASKS ===" -ForegroundColor Cyan
-Get-ScheduledTask | Where-Object { $_.TaskPath -notlike "\Microsoft\*" } | Select-Object TaskPath, TaskName, State | Format-Table -AutoSize
+Write-Host "=== 3. NON-MICROSOFT TASKS & SHARES ===" -ForegroundColor Cyan
+Get-ScheduledTask | Where-Object { $_.TaskPath -notlike "\Microsoft\*" } |
+  Select-Object TaskPath, TaskName, State
+Get-SmbShare
 
-Write-Host "=== 4. SMB SHARES & FIREWALL PROFILES ===" -ForegroundColor Cyan
-Get-SmbShare | Format-Table -AutoSize
-Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultInboundAction, DefaultOutboundAction | Format-Table -AutoSize
+Write-Host "=== 4. DEFENDER EXCLUSIONS & PORTPROXY ===" -ForegroundColor Cyan
+Get-MpPreference |
+  Select-Object ExclusionPath, ExclusionProcess, ExclusionExtension
+netsh interface portproxy show all
 
-Write-Host "=== 5. WMI SUBSCRIPTIONS & LSA PACKAGES ===" -ForegroundColor Cyan
-Get-CimInstance -Namespace root\subscription -ClassName __EventConsumer | Select-Object Name, CommandLineTemplate
-Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" | Select-Object "Notification Packages", "Security Packages"
+Write-Host "=== 5. WMI & LSA PERSISTENCE ===" -ForegroundColor Cyan
+Get-CimInstance -Namespace root\subscription -ClassName __EventConsumer |
+  Select-Object Name, CommandLineTemplate
+Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" |
+  Select-Object "Notification Packages", "Security Packages"
 ```
 
-### Memorizable Live One-Liners for National Finals (Zero Pre-Written Scripts Required)
-At the National Finals, you cannot bring pre-written scripts—even on paper—but you **can** type short, clean commands live from memory. Drill these five until they are muscle memory:
+### Memorizable Live One-Liners for National Finals (Zero Scripts Needed)
+Drill these short commands until you can type them cleanly from memory at the
+National Finals:
 
 ```bash
-# Linux: Dump every user's crontab in one line
-for u in $(cut -f1 -d: /etc/passwd); do echo "--- $u ---"; sudo crontab -u "$u" -l 2>/dev/null; done
+# Linux: Dump every user's crontab
+for u in $(cut -f1 -d: /etc/passwd); do sudo crontab -u "$u" -l 2>/dev/null; done
 
-# Linux: Find all prohibited media across /home in one line
-sudo find /home -type f -iregex '.*\.\(mp3\|mp4\|wav\|flac\|avi\|mkv\|mov\)$' 2>/dev/null
+# Linux: Find prohibited media across /home
+sudo find /home -type f -iregex '.*\.\(mp3\Vert{}mp4\Vert{}wav\Vert{}avi\Vert{}mkv\)$' 2>/dev/null
 
-# Linux: Find every binary with SUID/SGID or POSIX capabilities
-sudo find / -perm /6000 -type f 2>/dev/null; sudo getcap -r / 2>/dev/null
+# Linux: Spot SUID/SGID binaries and POSIX capabilities
+sudo find / -xdev -perm /6000 -type f 2>/dev/null; sudo getcap -r / 2>/dev/null
 
-# Linux: Find modified/tampered packages across Debian/Ubuntu/Mint OR AlmaLinux
-sudo dpkg -V 2>/dev/null || sudo rpm -Va 2>/dev/null
+# Linux: Catch trojanized packages on Debian/Ubuntu/Mint OR AlmaLinux
+sudo dpkg -V 2>/dev/null | grep -v ' c ' || sudo rpm -Va 2>/dev/null
 ```
 
 ```powershell
-# Windows: Find prohibited media across C:\Users in one line
-Get-ChildItem C:\Users -Include *.mp3,*.mp4,*.wav,*.avi,*.mkv -Recurse -Force -EA SilentlyContinue | Select-Object FullName
+# Windows: Hunt prohibited media across C:\Users
+Get-ChildItem C:\Users -Include *.mp3,*.mp4,*.wav,*.avi,*.mkv `
+  -Recurse -Force -EA 0 | Select-Object FullName
+
+# Windows: Hunt unsigned executables in C:\Users and C:\ProgramData
+Get-ChildItem C:\Users,C:\ProgramData -Include *.exe,*.dll -Recurse -EA 0 |
+  Get-AuthenticodeSignature | Where-Object { $_.Status -ne "Valid" }
 ```
+
+## Worked Competition Scenario
+
+**Scenario:** Halfway through the National Finals Network Security Master
+Challenge, you have no internet access and no pre-written scripts. On your
+Windows Server, Defender shows **Enabled**, yet a suspected Red Team binary
+keeps running from `C:\ProgramData\cache\`, and traffic on port `8443` is
+reaching an internal database even though no service in `services.msc` uses
+port `8443`. Meanwhile, on your AlmaLinux server, `ps aux` shows a suspicious
+process whose binary path cannot be found with `ls`.
+
+**Resolution (100% Native Tools):**
+1. **Windows Defender Exclusions:** Run `Get-MpPreference | Select-Object
+   ExclusionPath, ExclusionProcess`. You discover `C:\ProgramData\cache\` was
+   excluded. Remove it with `Remove-MpPreference -ExclusionPath
+   "C:\ProgramData\cache\"`, verify signatures with `Get-AuthenticodeSignature`,
+   and quarantine/delete the unsigned binary.
+2. **Windows Hidden Port Forwarding:** Run `netsh interface portproxy show
+   all`. You spot a portproxy rule forwarding `0.0.0.0:8443` to the internal
+   DB port. Delete it with `netsh interface portproxy delete v4tov4
+   listenaddress=0.0.0.0 listenport=8443`.
+3. **AlmaLinux Fileless Implant:** Run `sudo ls -la /proc/<PID>/exe` and
+   `sudo lsof +L1`—the executable shows `(deleted)`. Record `/proc/<PID>/cmdline`
+   and `sudo ss -tupn state established` for your Incident Report, check
+   `sudo rpm -Va` for tampered binaries, kill the PID (`sudo kill -9 <PID>`),
+   and remove the launching `systemd` timer (`systemctl list-timers --all`).
 
 ## Quick-Reference Checklist
 
-- Never bring pre-written scripts (digital or paper) to the **National Finals Competition**.
-- Never share scripts, checklists, or solutions across different teams, even within the same school.
-- Never use CyberPatriot-specific online wikis/repos or generative AI during any competition round.
-- Master native tools first (`ss`, `dpkg -V`, `rpm -Va`, `getcap`, `PowerShell`, `auditpol`, `secedit`), then add general enterprise tools (`Sysinternals`, `LGPO`, `Lynis`, `pspy`) for online rounds and training.
-- Always build **read-only audit scripts** before automating remediation so you never trigger service or user penalties.
+- Never bring pre-written scripts (electronic, USB, or printed) to the
+  **National Finals Competition**.
+- On Linux: master `ss`, `nft`/`iptables`, `/proc/<PID>/`, `lsof +L1`,
+  `systemctl cat`/`mask`, `journalctl`, `dpkg -V`/`rpm -Va`, `getcap`,
+  `getfacl`, `lsattr`, `sshd -T`, and Minute-2 `diff` baselines.
+- On Windows: master `Get-NetTCPConnection`, `Get-MpPreference` (exclusions!),
+  `Get-CimInstance` (WMI), `Get-WinEvent`, `Get-AuthenticodeSignature`,
+  `netsh interface portproxy`, `auditpol`, `secedit`, `icacls`, `sc.exe`,
+  `resmon.exe`, and `Win + R` `.msc` shortcuts.
+- Save Sysinternals, LGPO, Lynis, `pspy`, and read-only audit scripts for
+  **Online Rounds** and training unless explicitly permitted at Finals.
 
 ## Review Questions & Drills
 
-1. Under CyberPatriot's rules, can two teams from the same high school club collaborate on and share a single Linux hardening script during Round 2? Why or why not?
-2. Why are printed copies of a team's Bash script prohibited at the **National Finals Competition**, whereas typing a `for` loop live in the terminal from memory is permitted?
-3. What specific limitation of `ps aux` does **`pspy`** overcome when hunting sneaky Linux persistence?
-4. Name three **Microsoft Sysinternals** tools and explain which specific Windows vulnerability category each one uncovers fastest.
-5. Why should a team's online-round script default to **read-only auditing** rather than automatically disabling services and deleting accounts?
+1. On a Linux National Finals image, why should you inspect `sudo nft list
+   ruleset` and `sudo iptables -S` even after `sudo ufw status` looks clean?
+2. What does `(deleted)` at the end of `ls -la /proc/<PID>/exe` tell you
+   during a live Red Team incident, and what `lsof` flag finds all such
+   processes across the whole machine?
+3. Why does typing `sc qc w3svc` inside Windows PowerShell fail or behave
+   unexpectedly, and what is the exact fix?
+4. A Windows Server shows Windows Defender Real-Time Protection is **True**,
+   yet an unsigned Red Team payload in `C:\Temp` runs repeatedly without
+   triggering an alert. Which PowerShell cmdlet reveals why?
+5. What hidden Windows networking mechanism—checked via `netsh`—allows a Red
+   Team to silently bounce traffic through your host without installing any
+   third-party proxy software or creating a visible entry in `services.msc`?

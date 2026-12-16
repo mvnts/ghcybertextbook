@@ -34,6 +34,8 @@ Treat the opening 15 minutes as **containment first, deep hardening second**.
 | **3. Bulk Credential Reset & Session Purge** | Minutes 5–12 | Change **all** default passwords rapidly (OS admins, standard users, database `root`/SA accounts, web app panels, network devices) *and* immediately kick off active interactive sessions. |
 | **4. Persistence Sweep** | Minutes 10–25 | Audit SSH keys, PAM, cron/timers, systemd units, Scheduled Tasks, WMI subscriptions, startup folders, and web roots for webshells before the Red Team's backup lifelines trigger. |
 
+![The overlapping phases of the first 15 minutes.](../../figures/first-15-minutes.pdf){#fig-first-15 width="100%"}
+
 ::: {.callout-important title="National Finals Depth"}
 **Default-deny egress filtering is the single highest-impact move against a live Red Team.** Inexperienced teams only block *inbound* connections. Most Red Team implants use **reverse shells** or periodic outbound beacons (over arbitrary TCP ports, HTTP/S, or DNS). Blocking unauthorized outbound connections instantly blinds implants you have not even found yet.
 :::

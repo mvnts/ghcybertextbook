@@ -50,6 +50,8 @@ Attackers—and CyberPatriot image authors—frequently disguise clues using enc
   ```
 * **ROT13 / Caesar Cipher:** Letters shifted by 13 places (or another fixed number). On Linux, `tr 'A-Za-z' 'N-ZA-Mn-za-m'` decodes ROT13 instantly.
 
+![Identifying an encoded string by its character set.](../figures/decode-decision-tree.pdf){#fig-decode-tree width="95%"}
+
 ::: {.callout-tip title="Competition Pro Tip"}
 If a file has a strange extension or refuses to open, never trust its filename. On Linux, run `file suspicious_file` to inspect its true **magic bytes** (file header), and run `strings suspicious_file | less` to extract readable text hidden inside binaries or images.
 :::

@@ -32,6 +32,8 @@ Two architectural principles guide every hardening checklist in this book:
 When you are stuck in a round and unsure where remaining points are hiding, think in **Defense in Depth** layers: Network (firewall/ports) $\rightarrow$ Host (OS updates/services) $\rightarrow$ Identity (users/passwords/groups) $\rightarrow$ Data (file permissions/shares) $\rightarrow$ Monitoring (auditing/logs).
 :::
 
+![Defense in Depth: independent layers around the data you protect.](../figures/defense-in-depth.pdf){#fig-defense-in-depth width="85%"}
+
 ## Identity & Access: The AAA Framework
 
 Securing accounts requires understanding four distinct steps called **AAA** (plus Identification):

@@ -48,6 +48,8 @@ service. Run these four steps in order:
      (`www-data` or `apache`), and MAC logs (`ausearch -m avc -ts recent` or
      `dmesg | grep -i apparmor`).
 
+![The 60-second broken service triage flow.](../../figures/service-triage.pdf){#fig-service-triage width="100%"}
+
 ::: {.callout-tip title="Competition Pro Tip"}
 Before editing *any* critical service config file, copy it to a quick backup
 first: `sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak`. If your edit

@@ -62,6 +62,8 @@ A standard CyberPatriot round gives your team **4 consecutive hours** to secure 
 4. **Minutes 180–225 (Cross-Audit & Cisco Verification):** Have a second teammate review each image for missed basics while the Cisco specialist finishes and double-checks Packet Tracer and the NetAcad quiz.
 5. **Minutes 225–240 (Final Verification & Shutdown):** Confirm all critical services are running, check that no penalties appear on any Scoring Report, and shut down images cleanly before the 4-hour timer expires.
 
+![How a strong team spends the 4-hour round.](../figures/round-timeline.pdf){#fig-round-timeline width="100%"}
+
 ::: {.callout-tip title="Competition Pro Tip"}
 Keep a running changelog (a simple notepad file on your host machine or paper sheet) of every major setting you change. If your score suddenly drops by 5 points, your changelog tells you immediately what to undo.
 :::

@@ -40,6 +40,8 @@ Every file in Linux has an **owner**, a **group**, and three permission triads: 
 
 For example, `640` (`-rw-r-----`) means the owner can read/write (`6`), the group can read (`4`), and everyone else has zero access (`0`).
 
+![Reading a permission string from `ls -l`.](../figures/linux-permissions.pdf){#fig-linux-permissions width="100%"}
+
 ### Securing Critical Authentication Files
 
 The files `/etc/shadow` (user password hashes) and `/etc/gshadow` (group password hashes) must **never** be world-readable. If `ls -alF /etc/shadow` shows `-rw-r--r--` (a third `r`), any unprivileged user can copy password hashes and crack them offline.

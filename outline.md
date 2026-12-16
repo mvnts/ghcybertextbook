@@ -43,19 +43,21 @@
   * 60-second broken-service triage flow, config syntax validators, fixing stuck `apt`/`dpkg`/`dnf` locks and poisoned `/etc/hosts`, `pkexec visudo` & PAM lockout recovery, and reversing sudden Scoring Engine penalties.
 
 ## Part IV: Specialty 3 — Cisco Networking & Packet Tracer
-* **Chapter 12: Networking Foundations & The OSI / TCP-IP Models** (`chapters/cisco/osi-tcpip.qmd`) `[Planned]`
+* **Chapter 16: Networking Foundations & The OSI / TCP-IP Models** (`chapters/cisco/osi-tcpip.qmd`) `[Planned]`
   * Encapsulation, Ethernet switching, ARP, TCP vs. UDP, common ports/protocols, and Layer 1–7 fault isolation.
-* **Chapter 13: IPv4, IPv6, and Subnetting Mastery** (`chapters/cisco/subnetting.qmd`) `[Planned]`
+* **Chapter 17: IPv4, IPv6, and Subnetting Mastery** (`chapters/cisco/subnetting.qmd`) `[Planned]`
   * Binary conversion, CIDR notation, rapid VLSM subnetting under competition time pressure, private/special ranges, and IPv6 addressing for NetAcad quizzes.
-* **Chapter 14: Cisco IOS Configuration & Device Hardening** (`chapters/cisco/ios-hardening.qmd`) `[Planned]`
+* **Chapter 18: Cisco IOS Configuration & Device Hardening** (`chapters/cisco/ios-hardening.qmd`) `[Planned]`
   * IOS modes in Packet Tracer, securing console/VTY lines, SSH, encrypted passwords, MOTD banners, VLANs, trunking, Port Security, BPDU Guard, and DHCP Snooping.
-* **Chapter 15: Routing, ACLs, NAT, and Troubleshooting in Packet Tracer** (`chapters/cisco/routing-acls-nat.qmd`) `[Planned]`
+* **Chapter 19: Routing, ACLs, NAT, and Troubleshooting in Packet Tracer** (`chapters/cisco/routing-acls-nat.qmd`) `[Planned]`
   * Static routing, OSPF basics, Standard and Extended ACLs, NAT/PAT, and systematic Packet Tracer troubleshooting drills.
 
 ## Part V: National Finals & Anti-Red-Team Defense
-* **Chapter 16: National Finals Format, Multi-OS Strategy (Incl. AlmaLinux), and Injects** (`chapters/nationals/finals-format-and-strategy.qmd`) `[Planned]`
+* **Chapter 20: National Finals Format, Multi-OS Strategy (Incl. AlmaLinux), and Injects** (`chapters/nationals/finals-format-and-strategy.qmd`) `[Planned]`
   * Scaling to 6–7 simultaneous images, AlmaLinux/RHEL hardening essentials (`dnf`, `firewalld`, `SELinux`, `rpm -Va`, `authselect`), timeboxing Cisco physical/scavenger components, and writing high-scoring business/IR injects.
-* **Chapter 17: Anti-Red-Team Defense & Surviving Live Attacks** (`chapters/nationals/anti-red-team-defense.qmd`) `[Drafted]`
+* **Chapter 21: Forensics Mastery: From Common Round Questions to National Finals** (`chapters/nationals/forensics-mastery.qmd`) `[Drafted]`
+  * Online Round forensics question patterns, packet capture analysis with `tshark` and Wireshark, disk image and NTFS artifacts, Registry hives and execution records, Volatility 3 memory forensics, SQLite/browser/email investigations, and Linux binary/timeline triage.
+* **Chapter 22: Anti-Red-Team Defense & Surviving Live Attacks** (`chapters/nationals/anti-red-team-defense.qmd`) `[Drafted]`
   * First 15 Minutes containment playbook, default-deny egress filtering, breaking password-reset loops and service sabotage, hunting WMI/IFEO/LSA/`AdminSDHolder`/PAM/`ld.so.preload`/raw-firewall persistence, and live-hunt commands.
 
 ## Appendices

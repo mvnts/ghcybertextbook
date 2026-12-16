@@ -6,7 +6,11 @@ book:
   author: "Maddox Sanoy, Gevorg Marutyan, Gem ini, Anne Thropic"
   chapters:
     - index.qmd
-    - chapters/chapter-01.qmd
+    - part: "Part I: Cybersecurity Foundations & Competition Mastery"
+      chapters:
+        - chapters/chapter-01.qmd
+        - chapters/chapter-02.qmd
+        - chapters/chapter-03.qmd
 
 format:
   pdf:

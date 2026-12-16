@@ -3,7 +3,7 @@ project:
 
 book:
   title: "Maddoc of Wisdom"
-  author: "Maddox Sanoy, Gevorg Marutyan, Gem ini, Anne Thropic"
+  author: "Maddox Sanoy, Gevorg Marutyan, Aarav Arora, Gem ini, Anne Thropic"
   chapters:
     - index.qmd
     - part: "Part I: Cybersecurity Foundations & Competition Mastery"

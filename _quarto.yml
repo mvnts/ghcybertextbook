@@ -17,6 +17,10 @@ book:
         - chapters/chapter-09.qmd
         - chapters/chapter-10.qmd
         - chapters/chapter-11.qmd
+        - chapters/linux/rhel-almalinux-fedora.qmd
+        - chapters/linux/enterprise-services-containers.qmd
+        - chapters/linux/mac-boot-audit-crypto.qmd
+        - chapters/linux/troubleshooting-recovery.qmd
     - part: "Part V: National Finals & Anti-Red-Team Defense"
       chapters:
         - chapters/nationals/anti-red-team-defense.qmd

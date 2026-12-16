@@ -1,0 +1,27 @@
+digraph triage {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.38, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  start [label="Critical service is down\nor the score dropped", shape=box, style="rounded,filled", fillcolor="#F3E9D8", color="#B45309"];
+
+  s1 [label=<<b>1. Read the exact failure</b><br/><font face="DejaVu Sans Mono" point-size="9">systemctl status &lt;service&gt; --no-pager -l<br/>journalctl -xeu &lt;service&gt; -n 40</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  s2 [label=<<b>2. Run the syntax validator</b><br/><font face="DejaVu Sans Mono" point-size="9">sshd -t   nginx -t   apache2ctl -t<br/>named-checkconf   testparm -s</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  s3 [label=<<b>3. Check port binding and firewall</b><br/><font face="DejaVu Sans Mono" point-size="9">ss -tulpn | grep :80<br/>curl -I http://127.0.0.1</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  s4 [label=<<b>4. Check permissions and MAC denials</b><br/><font face="DejaVu Sans Mono" point-size="9">parent dirs 755, owner www-data / apache<br/>ausearch -m avc -ts recent   dmesg | grep -i apparmor</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  fix1 [label="Fix the line it names\nor restore the .bak copy", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  fix3 [label="Local works, remote fails:\nfirewall rule.\nNothing listening: app config.", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  fix4 [label="Fix ownership, execute bits,\nor the SELinux / AppArmor label", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+
+  start -> s1 -> s2;
+  s2 -> fix1 [label=" error found"];
+  s2 -> s3   [label=" syntax OK"];
+  s3 -> fix3 [label=" not reachable"];
+  s3 -> s4   [label=" reachable, but\n Permission denied / 403"];
+  s4 -> fix4;
+
+  {rank=same; s2; fix1}
+  {rank=same; s3; fix3}
+  {rank=same; s4; fix4}
+}

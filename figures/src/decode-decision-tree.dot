@@ -1,0 +1,28 @@
+digraph decode {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.35, ranksep=0.4, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  start [label="Strange string in a file,\nlog, or Forensics Question", shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  q1 [label="Only 0-9 and a-f,\nin pairs?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q2 [label="Letters, digits, + and /,\noften ending in = or ==?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q3 [label="Only letters, word-shaped\nbut unreadable?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+
+  hex  [label=<<b>Hex</b><br/><font face="DejaVu Sans Mono" point-size="9">echo "..." | xxd -r -p</font>>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  b64  [label=<<b>Base64</b><br/><font face="DejaVu Sans Mono" point-size="9">echo "..." | base64 -d</font>>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  rot  [label=<<b>ROT13 / Caesar</b><br/><font face="DejaVu Sans Mono" point-size="9">tr 'A-Za-z' 'N-ZA-Mn-za-m'</font>>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  bin  [label=<<b>Inspect the file itself</b><br/><font face="DejaVu Sans Mono" point-size="9">file suspicious_file<br/>strings suspicious_file | less</font>>, shape=box, style="rounded,filled", fillcolor="#2A7F8E", fontcolor="white", color="#2A7F8E"];
+
+  start -> q1;
+  q1 -> hex [label=" yes"];
+  q1 -> q2  [label=" no"];
+  q2 -> b64 [label=" yes"];
+  q2 -> q3  [label=" no"];
+  q3 -> rot [label=" yes"];
+  q3 -> bin [label=" no"];
+
+  {rank=same; q1; hex}
+  {rank=same; q2; b64}
+  {rank=same; q3; rot}
+}

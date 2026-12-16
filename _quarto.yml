@@ -11,6 +11,12 @@ book:
         - chapters/chapter-01.qmd
         - chapters/chapter-02.qmd
         - chapters/chapter-03.qmd
+    - part: "Part III: Specialty 2 — Linux Administration & Hardening"
+      chapters:
+        - chapters/chapter-08.qmd
+        - chapters/chapter-09.qmd
+        - chapters/chapter-10.qmd
+        - chapters/chapter-11.qmd
 
 format:
   pdf:

@@ -1,0 +1,321 @@
+# Forensics Mastery: From Common Round Questions to National Finals {#sec-forensics-mastery}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Solve every major category of **Online Round Forensics Questions** (Rounds 1
+  through Semifinals) rapidly without destroying evidence.
+- Analyze **network packet captures (`.pcap` / `.pcapng`)** with `tshark` and
+  Wireshark to carve files, decode DNS tunneling, and reconstruct attacker
+  sessions.
+- Extract hidden clues from **disk images**, **NTFS artifacts** (`$MFT`, ADS,
+  LNK, `$Recycle.Bin`), **Windows Registry hives**, and execution records
+  (Prefetch, Shimcache, Amcache, UserAssist).
+- Perform **RAM memory forensics** (Volatility 3), **SQLite/browser/email**
+  investigations, and **Linux binary/timeline** triage under National Finals
+  time pressure.
+:::
+
+## Part 1: Common CyberPatriot Forensics Patterns (Rounds 1 – Semifinals) {#sec-common-forensics}
+
+Across Ubuntu, Linux Mint, Debian, Windows 11, and Windows Server images,
+in-image Forensics Questions are worth 6 to 10 points each and follow six
+highly repeatable patterns. Always solve **all** Forensics Questions *before*
+deleting users, malware, or media files.
+
+### Quick-Solve Pattern Matrix
+
+| Question Pattern | Linux Investigation Command | Windows Investigation Command |
+| :--- | :--- | :--- |
+| **Hidden / prohibited file path** | `sudo updatedb && sudo locate '*.mp3'` or `sudo find /home -iname "*.mp3" 2>/dev/null` | `Get-ChildItem C:\Users -Include *.mp3 -Recurse -Force -EA 0` |
+| **Disk UUID / filesystem / BIOS** | `lsblk -f`; `sudo dmidecode -s bios-version`; `sudo dmidecode -s bios-release-date` | `Get-Volume`; `Get-CimInstance Win32_BIOS` |
+| **User UID, group, or rogue admin** | `id <user>`; `getent group sudo wheel`; `awk -F: '$3>=1000' /etc/passwd` | `Get-LocalUser`; `Get-LocalGroupMember Administrators` |
+| **Service port, banner, or CVE** | `grep -iE "port|banner" /etc/ssh/sshd_config /etc/vsftpd.conf`; `dpkg -l <pkg>` | `Get-NetTCPConnection -State Listen`; `Get-ItemProperty` uninstall keys |
+| **Encoded text / steganography** | `base64 -d`, `base32 -d`, `xxd -r -p`, `strings img.jpg \| tail -n 20` | `certutil -decode in.txt out.txt`; `Select-String` / PowerShell `[Convert]` |
+| **Log / out-of-subnet intrusion** | `grep -iE "Accepted\|sudo" /var/log/auth.log` or `journalctl -u ssh` | `Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625,4720}` |
+
+### High-Value Traps in Semifinals In-Image Forensics
+1. **Unindexed Hidden Folders:** `locate` skips files added after the last
+   database refresh. Run `sudo updatedb` first, or build a live filesystem
+   manifest (`sudo find / -type f -not -path "/proc/*" | sort > ~/files.dat`)
+   and search it with `grep`.
+2. **CIDR Subnet Math in Auth Logs:** A question may provide an authorized
+   subnet (such as `192.168.1.0/28`, whose usable hosts are `192.168.1.1`
+   through `192.168.1.14`) and ask which SSH login in `auth.log` came from
+   outside the subnet. Always calculate the exact CIDR range first, then trace
+   that attacker's subsequent `sudo:` lines (`PWD=` and `COMMAND=`) to see
+   every file and editor they used.
+3. **File Hashing & Byte-Exact Sizes:** For file-integrity or web-challenge
+   forensics, remember Windows "Size on disk" is rounded to cluster size—use
+   exact **Size in bytes**:
+   ```bash
+   # Linux: exact bytes, MD5, SHA-256, and hex CRC32
+   stat -c "%n: %s bytes" file1.bin
+   md5sum file1.bin && sha256sum file1.bin
+   python3 -c 'import zlib; print(f"{zlib.crc32(open(\"file1.bin\",\"rb\").read()):08X}")'
+   ```
+   ```powershell
+   # Windows PowerShell: exact bytes, MD5, and SHA-256
+   (Get-Item "C:\Path\file1.bin").Length
+   (Get-FileHash "C:\Path\file1.bin" -Algorithm MD5).Hash
+   (Get-FileHash "C:\Path\file1.bin" -Algorithm SHA256).Hash
+   ```
+4. **Authorized Offline Hash Identification & Recovery:** When a forensics
+   question supplies an isolated password hash and an authorized wordlist
+   (e.g., `rockyou.txt`), identify the hash length/prefix first (`32 hex` =
+   MD5 `-m 0`; `64 hex` = SHA-256 `-m 1400`; `$1$` = MD5-crypt; `$6$` =
+   SHA-512-crypt; `$y$` = yescrypt) before running a targeted dictionary check.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never alter formatting instructions inside `Forensics Question X.txt`. Match
+trailing slashes, capitalization, and multi-answer line layouts (`ANSWER:`
+per line) *exactly* as shown in the question's `EXAMPLE:` block, and press
+**Save** (`Ctrl+S`) before checking the Scoring Report.
+:::
+
+---
+
+## Part 2: National Finals Digital Forensics (Crime Scene & Master Level) {#sec-nationals-forensics}
+
+At the **National Finals Competition**, digital forensics jumps from single
+clues on a desktop to full multi-artifact **digital crime scenes**—combining
+packet captures (`.pcap`), raw disk images (`.dd` / `.E01`), memory dumps
+(`.raw` / `.mem`), Windows Registry hives, SQLite databases, and Linux
+binaries.
+
+### 1. Network Packet Capture (`.pcap` / `.pcapng`) Forensics
+Whether you use **Wireshark** (GUI) or **`tshark`** (CLI), never scroll
+through 100,000 packets manually. Triage in three passes: **Protocol
+Hierarchy** $\rightarrow$ **Conversations / Endpoints** $\rightarrow$
+**Stream Following & Object Carving**.
+
+```bash
+# 1. Summarize protocols and top talkers (spot unexpected protocols/IPs)
+tshark -r capture.pcap -q -z io,phs
+tshark -r capture.pcap -q -z conv,tcp
+
+# 2. Extract HTTP requests, User-Agents, and credentials
+tshark -r capture.pcap -Y "http.request" \
+  -T fields -e frame.time -e ip.src -e http.host -e http.request.uri
+
+# 3. Hunt DNS tunneling / exfiltration (unusually long or hex subdomains)
+tshark -r capture.pcap -Y "dns.flags.response == 0" \
+  -T fields -e dns.qry.name | sort -u
+
+# 4. Extract TLS SNI domains & JA3/certificate subjects from encrypted traffic
+tshark -r capture.pcap -Y "tls.handshake.type == 1" \
+  -T fields -e ip.dst -e tls.handshake.extensions_server_name
+
+# 5. Carve ALL transferred HTTP or SMB files straight to disk!
+mkdir -p ./carved_http ./carved_smb
+tshark -r capture.pcap --export-objects http,./carved_http -q
+tshark -r capture.pcap --export-objects smb,./carved_smb -q
+
+# 6. Follow a specific suspicious TCP stream (e.g., stream 12) as ASCII
+tshark -r capture.pcap -q -z follow,tcp,ascii,12
+```
+
+* **High-Value Wireshark Display Filters:**
+  * `ftp || ftp-data` (cleartext FTP usernames, passwords, and file transfers)
+  * `http.request.method == "POST"` (stolen form data or webshell commands)
+  * `icmp && data.len > 64` (data exfiltration stuffed inside ping payloads)
+  * `tcp.flags.syn == 1 && tcp.flags.ack == 0` (port scan identification)
+  * `smb2.filename` (lateral movement tools copied over SMB shares)
+
+---
+
+### 2. Disk Image & Filesystem Forensics (Deleted Files & NTFS Artifacts)
+In dedicated Nationals forensics challenges, you are often handed a mounted
+or raw disk image (`.dd`, `.img`, `.E01`) containing deleted evidence or
+timestomped malware.
+
+#### Sleuth Kit CLI Triage (Linux / Forensics Workstation)
+```bash
+# 1. Inspect partition table and find the starting sector offset
+mmls evidence.dd
+
+# 2. List ALL files (including deleted ones marked with '*') using offset
+fls -r -o 2048 evidence.dd | grep -E "\*|secret|zip|jpg|exe"
+
+# 3. Recover a deleted file directly by its inode number (e.g., inode 4512)
+icat -o 2048 evidence.dd 4512 > recovered_file.bin
+file recovered_file.bin
+
+# 4. Bulk-recover all unallocated/deleted files into a working folder
+tsk_recover -o 2048 evidence.dd ./recovered_all/
+```
+
+#### Critical Windows NTFS & User Artifacts
+* **Alternate Data Streams (ADS):** Attackers hide payloads or flags inside a
+  secondary NTFS stream attached to an innocent text file
+  (`readme.txt:hidden.txt`).
+  ```powershell
+  # Hunt all non-default ADS streams across C:\Users
+  Get-ChildItem C:\Users -Recurse -Force -EA 0 |
+    ForEach-Object { Get-Item $_.FullName -Stream * -EA 0 } |
+    Where-Object { $_.Stream -ne ':$DATA' -and$_.Stream -ne 'Zone.Identifier' }
+  # Read a discovered hidden stream
+  Get-Content "C:\Users\bob\notes.txt" -Stream "secret"
+  ```
+* **`$Recycle.Bin` Forensic Pairs:** Every deleted Windows file leaves *two*
+  files inside `C:\$Recycle.Bin\<User-SID>\`:
+  * **`$Ixxxxxx`** — Metadata file storing the **original full path** and
+    **exact deletion timestamp**.
+  * **`$Rxxxxxx`** — The actual deleted file contents (even if renamed).
+* **LNK Files & Jump Lists:** Located in
+  `%APPDATA%\Microsoft\Windows\Recent\` (`.lnk`) and `AutomaticDestinations`
+  (`.automaticDestinations-ms`). They prove a user opened a file *even after
+  the file or USB drive was deleted or unplugged*, preserving original volume
+  serial numbers, MAC addresses, and timestamps.
+* **Timestomping Detection (NTFS & Linux):**
+  * On **NTFS**, attackers alter `$STANDARD_INFORMATION` timestamps (`dir` /
+    File Explorer), but often forget `$FILE_NAME` timestamps inside the
+    `$MFT`—a mismatch proves anti-forensic tampering.
+  * On **Linux**, run `stat suspicious_file`: `Modify` (`mtime`) can be
+    forged with `touch -d`, but `Change` (`ctime`) updates automatically from
+    the kernel clock whenever metadata changes. If `ctime` is dramatically
+    newer than `mtime` on an old-looking system binary, it was tampered with!
+
+---
+
+### 3. Windows Registry & Proof-of-Execution Forensics
+Every Windows box maintains five primary offline Registry hives under
+`C:\Windows\System32\config\` (`SAM`, `SYSTEM`, `SOFTWARE`, `SECURITY`,
+`DEFAULT`) plus per-user `NTUSER.DAT` and `UsrClass.dat`. Even if an attacker
+deletes their tool after running it, Windows records proof of execution:
+
+| Forensic Question | Exact Registry Key / File Path | What It Proves |
+| :--- | :--- | :--- |
+| **Was program X run? How many times?** | `C:\Windows\Prefetch\*.pf` & `NTUSER.DAT\...\Explorer\UserAssist` *(ROT13 encoded!)* | Exact executable name, run count, and last 8 execution timestamps. |
+| **Was an exe present & executed?** | `SYSTEM\CurrentControlSet\Control\Session Manager\AppCompatCache` *(Shimcache)* & `C:\Windows\AppCompat\Programs\Amcache.hve` | Executable path, file modification time, and **SHA-1 hash** (in Amcache!). |
+| **Recent background execution?** | `SYSTEM\CurrentControlSet\Services\bam\State\UserSettings\<SID>` | Full executable paths and exact last-run timestamps per user SID. |
+| **What USB drive was plugged in?** | `SYSTEM\CurrentControlSet\Enum\USBSTOR` & `SYSTEM\MountedDevices` | Exact vendor, product name, **hardware serial number**, and drive letter. |
+| **What folders did a user browse?** | `UsrClass.dat\Local Settings\Software\Microsoft\Windows\Shell\BagMRU` *(Shellbags)* | Proves a user navigated inside deleted folders or external drives. |
+| **What commands did they type?** | `%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt` | Plaintext PowerShell commands typed interactively (across reboots!). |
+| **What did they run in `Win+R`?** | `NTUSER.DAT\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU` | Exact Run dialog history in chronological order. |
+
+---
+
+### 4. Memory Forensics (RAM Dumps with Volatility 3)
+Fileless malware, decrypted C2 configs, active SSH keys, and injected shellcode
+exist *only* in RAM. When handed a `.raw`, `.vmem`, or `.dmp` memory image at
+Nationals, run **Volatility 3** in this sequence:
+
+```bash
+# 1. Identify OS build and kernel metadata
+vol -f mem.raw windows.info           # Linux dump: linux.bash / banners.Banners
+
+# 2. Reconstruct process tree & launch arguments (spot weird parent->child)
+vol -f mem.raw windows.pstree
+vol -f mem.raw windows.cmdline
+
+# 3. Hunt active/closed network connections from memory
+vol -f mem.raw windows.netscan        # Linux dump: linux.sockstat
+
+# 4. Hunt injected code / reflective DLLs / process hollowing (PAGE_EXECUTE_READWRITE)
+vol -f mem.raw windows.malfind
+
+# 5. Locate & extract a specific file or malware binary directly from RAM
+vol -f mem.raw windows.filescan | grep -iE "secret|payload|pass"
+vol -f mem.raw -o ./dump windows.dumpfiles --virtaddr 0x<OFFSET>
+
+# 6. Extract cached local NTLM hashes from SAM/SYSTEM in memory (when asked)
+vol -f mem.raw windows.hashdump
+```
+
+::: {.callout-important title="National Finals Depth"}
+When triaging `windows.pstree` in Volatility 3 or live Process Explorer,
+memorize legitimate Windows parent-child rules: `svchost.exe` **must** be
+spawned by `services.exe` from `C:\Windows\System32\`; `lsass.exe` **must**
+be spawned by `wininit.exe` with exactly **one** running instance; and
+`explorer.exe`, `winword.exe`, or `w3wp.exe` spawning `cmd.exe` or
+`powershell.exe` is an immediate compromise indicator.
+:::
+
+---
+
+### 5. SQLite, Browser, Email & Document Forensics
+Modern browsers, chat apps, and macOS/Linux/Windows telemetry store structured
+evidence inside **SQLite databases** (`.sqlite`, `.db`, or extensionless files
+like Chrome's `History` and `Login Data`).
+
+```bash
+# Copy locked DBs to /tmp first so you never corrupt the live browser file
+cp ~/.config/google-chrome/Default/History /tmp/chrome_hist.db
+
+# List tables and query recent URLs + Chrome WebKit timestamps (UTC)
+sqlite3 /tmp/chrome_hist.db ".tables"
+sqlite3 /tmp/chrome_hist.db "
+SELECT datetime(last_visit_time/1000000 - 11644473600, 'unixepoch'),
+       url, title
+FROM urls ORDER BY last_visit_time DESC LIMIT 20;"
+
+# Firefox places.sqlite (PRTime = microseconds since 1970 Unix epoch)
+sqlite3 /tmp/places.sqlite "
+SELECT datetime(visit_date/1000000, 'unixepoch'), url
+FROM moz_places p JOIN moz_historyvisits v ON p.id = v.place_id
+ORDER BY visit_date DESC LIMIT 20;"
+```
+
+* **Phishing & Email Forensics (`.eml` / `.mbox`):** Read raw headers from
+  **bottom to top**—the bottom `Received:` header is closest to the true
+  originating sender IP, while `From:` is trivially spoofed. Check
+  `Authentication-Results:` (`SPF=fail`, `DKIM=fail`), `Return-Path`, and
+  `Reply-To` mismatches, and decode Base64 MIME attachments without opening
+  them directly.
+* **Safe Binary & Document Triage (Never Execute Unknown Samples!):**
+  ```bash
+  file mystery_sample            # True file type via magic bytes
+  exiftool mystery_sample        # Author, GPS, software, hidden comments
+  strings -n 6 mystery_sample | grep -iE "http|flag|pass|192\.|10\."
+  readelf -h -S elf_binary       # ELF headers, sections, packed UPX clues
+  ldd elf_binary                 # Shared libraries (spot odd lib injections)
+  binwalk mystery_image.png      # Spot appended ZIP/PNG/PDF files inside images
+  ```
+
+## Worked Competition Scenario
+
+**Scenario (National Finals Crime Scene):** You are handed a 40 MB `.pcapng`
+capture and a Linux server image. The prompt asks: *(1) What domain was used
+for covert DNS data exfiltration? (2) What secret string was exfiltrated?
+(3) Which user executed the exfiltration script, and what deleted binary was
+still running in memory?*
+
+**Step-by-Step Resolution:**
+1. **PCAP DNS Triage:** Run `tshark -r scene.pcapng -Y "dns.flags.response == 0"
+   -T fields -e dns.qry.name | sort -u`. You notice dozens of subdomains under
+   `exfil.badcorp.test` with hex-encoded prefixes (`666c61677b...`).
+2. **Reassemble & Decode:** Extract the ordered subdomain labels, concatenate
+   the hex string, and pipe through `xxd -r -p` to recover the plaintext secret.
+3. **Correlate Host Artifacts:** On the Linux VM, check `sudo lsof +L1` and
+   `sudo ls -la /proc/*/exe 2>/dev/null | grep deleted` to identify the
+   fileless running binary and its owning UID, then cross-reference
+   `sudo journalctl _COMM=sudo` and `utmpdump /var/log/wtmp` to prove the exact
+   user and timestamp.
+
+## Quick-Reference Checklist
+
+- Solve every desktop Forensics Question **before** modifying users or files.
+- Match `EXAMPLE:` formatting, trailing slashes, and capitalization exactly.
+- On PCAPs: `tshark` protocol hierarchy $\rightarrow$ `http.request` /
+  `dns.qry.name` $\rightarrow$ `--export-objects` $\rightarrow$ `follow,tcp`.
+- On Windows artifacts: check **ADS**, **`$Recycle.Bin` (`$I`/`$R`)**,
+  **Prefetch**, **Amcache**, **UserAssist (ROT13)**, **USBSTOR**, and
+  `ConsoleHost_history.txt`.
+- On Linux & disk/RAM images: check `stat` (`ctime` vs `mtime`), `fls`/`icat`,
+  `sqlite3` browser histories, `binwalk`/`exiftool`/`strings`, and Volatility 3
+  (`pstree`, `netscan`, `malfind`, `filescan`).
+
+## Review Questions & Drills
+
+1. In a Windows `$Recycle.Bin` folder, what is the forensic difference between
+   the `$Ixxxxxx` file and the `$Rxxxxxx` file?
+2. Which single `tshark` flag automatically extracts every file downloaded over
+   HTTP or SMB inside a `.pcap` into a local directory?
+3. An attacker runs `touch -d "2022-01-01" /usr/local/bin/helper` on Linux to
+   make a newly planted backdoor look years old. Which `stat` timestamp still
+   exposes the tampering, and why?
+4. In Volatility 3, which plugin detects injected shellcode or process
+   hollowing by hunting executable-and-writable (`PAGE_EXECUTE_READWRITE`)
+   memory regions?
+5. Why should you read email `Received:` headers from bottom to top when
+   investigating a phishing `.eml` file?

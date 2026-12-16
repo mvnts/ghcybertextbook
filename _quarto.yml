@@ -17,6 +17,12 @@ book:
         - chapters/chapter-09.qmd
         - chapters/chapter-10.qmd
         - chapters/chapter-11.qmd
+    - part: "Part V: National Finals & Anti-Red-Team Defense"
+      chapters:
+        - chapters/nationals/anti-red-team-defense.qmd
+
+  appendices:
+    - appendices/legal-tools-and-scripts.qmd
 
 format:
   pdf:

@@ -102,7 +102,121 @@ Red Team loves slowing Blue Team down with psychological and administrative trap
   * *Countermeasure:* On Linux, inspect raw kernel tables directly (`sudo iptables -L -n -v` and `sudo nft list ruleset`) because `ufw status` does **not** display raw `iptables`/`nftables` rules injected behind UFW's back!
 
 ---
+### Shenanigan 4: Decoy Persistence vs. "Invisible" Windows Ghost Traps
+Experienced Red Teams deliberately plant a loud, obvious **decoy** (like an
+`HKCU\...\Run` entry named `Backdoor.exe`) so Blue Team deletes it, celebrates,
+and stops hunting—while two stealthier persistence traps stay active.
 
+* **Invisible Scheduled Tasks (Deleted Security Descriptor):** With `SYSTEM`
+  privileges, a Red Team operator creates a normal Scheduled Task and then
+  deletes its `SD` (Security Descriptor) registry value under
+  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\`.
+  The task continues running on schedule, yet becomes **completely invisible**
+  to Task Scheduler GUI, `schtasks /query`, `Get-ScheduledTask`, and even
+  Sysinternals Autoruns!
+  * *Countermeasure:* Compare the XML files physically on disk in
+    `C:\Windows\System32\Tasks\` against what `Get-ScheduledTask` reports, and
+    inspect `TaskCache\Tree` in the Registry as `SYSTEM` (or check Security
+    Event ID **4698** for recently created tasks—especially ones disguised
+    inside Microsoft's own tree like `\Microsoft\Windows\DevDiv\`).
+* **IFEO `GlobalFlag` + `VerifierDlls` & COM Hijacking:** Beyond classic Sticky
+  Keys (`Debugger` value), Red Team can set `GlobalFlag=0x100` and
+  `VerifierDlls` to load a rogue DLL into any process without showing up in
+  default Autoruns scans, or hijack user-level **COM objects** under
+  `HKCU\Software\Classes\CLSID\` so legitimate Windows apps load their DLL.
+  * *Countermeasure:* Audit `HKCU\Software\Classes\CLSID\` for unexpected
+    `InprocServer32` paths pointing to `C:\Users`, `C:\Temp`, or
+    `C:\ProgramData`, and hunt `VerifierDlls` under Image File Execution
+    Options:
+    ```powershell
+    Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options" |
+      ForEach-Object { Get-ItemProperty $_.PSPath } |
+      Where-Object { $_.Debugger -or $_.VerifierDlls -or $_.MonitorProcess } |
+      Select-Object PSChildName, Debugger, VerifierDlls, MonitorProcess
+    ```
+* **.NET `AppDomainManager` `.config` Side-Loading:** Dropping a rogue
+  `<App>.exe.config` file next to a signed Microsoft `.NET` executable forces
+  that legitimate signed binary to load a malicious DLL. Inspect recently
+  modified `.config` files alongside executables in `C:\Program Files` and
+  `C:\Windows\System32`.
+
+### Shenanigan 5: Active Directory & Domain-Wide Takeover Loops
+On a Windows Server Domain Controller, fixing one compromised workstation is
+useless if the Red Team holds domain-level persistence:
+
+* **Weaponized Group Policy Objects (GPO Abuse):** Red Team edits `Default
+  Domain Policy` (or links a new GPO) to push a Scheduled Task, firewall hole,
+  or rogue local Administrator account onto *every* domain-joined machine every
+  90 minutes.
+  * *Countermeasure:* Open `gpmc.msc` immediately, inspect every linked GPO's
+    **Settings** tab and **Modified** timestamp, and check `SYSVOL` scripts
+    (`\\<domain>\SYSVOL\<domain>\scripts` and `Policies`) for rogue `.bat`/`.ps1`
+    logon scripts.
+* **Hidden DCSync Rights:** Even after removing an attacker from `Domain
+  Admins`, a low-privilege account granted `DS-Replication-Get-Changes` and
+  `DS-Replication-Get-Changes-All` on the domain root object can dump *every*
+  password hash in Active Directory remotely (`DCSync`).
+  * *Countermeasure:* Inspect the root domain ACL in `dsa.msc` (**View >
+    Advanced Features** $\rightarrow$ right-click domain $\rightarrow$
+    Properties $\rightarrow$ Security) and remove non-DC accounts holding
+    Replicating Directory Changes permissions.
+* **Kerberos Delegation & Pre-Auth Traps:** Audit for **AS-REP Roasting**
+  (`DoesNotRequirePreAuth`), **Unconstrained Delegation**
+  (`TrustedForDelegation`), and suspicious **Service Principal Names (SPNs)**
+  on user accounts:
+  ```powershell
+  # Hunt dangerous AD delegation & Kerberos flags on a Domain Controller
+  Get-ADComputer -Filter {TrustedForDelegation -eq $true} |
+    Select-Object Name, DNSHostName
+  Get-ADUser -Filter {DoesNotRequirePreAuth -eq $true} |
+    Select-Object SamAccountName
+  Get-ADUser -Filter {ServicePrincipalName -like "*"} -Properties ServicePrincipalName |
+    Select-Object SamAccountName, ServicePrincipalName
+  ```
+* **Rogue Root CAs & AD CS:** Check `certlm.msc` (**Trusted Root Certification
+  Authorities**) for unauthorized certificates, and audit AD Certificate
+  Services templates if present.
+
+### Shenanigan 6: Linux Stealth C2, MOTD/Socket Traps & OpSec Mistakes
+* **Obscure Linux Trigger Points Beyond `cron`:** Check three overlooked Linux
+  persistence hooks that fire silently whenever admins log in or traffic
+  arrives:
+  1. **`/etc/update-motd.d/`:** Every executable script here runs as **`root`**
+     every single time *anyone* logs in over SSH!
+  2. **Systemd `.socket` Activation:** A hidden `.socket` unit listens on a
+     port without spawning a visible daemon until the Red Team connects. Check
+     `systemctl list-units --type=socket --all`.
+  3. **Git Hooks, `at` Jobs & `PROMPT_COMMAND`:** Check `/var/www/*/.git/hooks`,
+     `sudo atq`, and `grep -rn "PROMPT_COMMAND" /etc/ /home/ /root/ 2>/dev/null`.
+* **Never Feed Red Team Your Own Secrets or Tools:** Red Team operators
+  actively read Blue Team's bash history, `/tmp` files, and plaintext password
+  notes left on desktops. If you store a master spreadsheet of your new
+  passwords on a compromised VM, the Red Team owns your whole network in 10
+  seconds. Keep team password trackers strictly offline/on paper or on an
+  isolated management sheet outside target VMs.
+* **Respect Inter-Service Dependencies Before Rotating Passwords:** Changing a
+  shared database or bind-account password without immediately updating the
+  web apps that authenticate with it will take down your own critical services
+  faster than the Red Team can. Map every service dependency in Minutes 0–5
+  before touching service-account credentials.
+* **Turn Red Team Sightings Into Points (IR Reports):** Every time you catch a
+  Red Team IP, webshell, rogue Scheduled Task, or `systemd` timer, log four
+  fields immediately on paper: **Timestamp (UTC)**, **Host & Attacker IP/Port**,
+  **Artifact Path & SHA-256 Hash**, and **Containment/Eradication Action**.
+  When an **Incident Response Inject** arrives, your team submits a
+  publication-grade IR report in 5 minutes instead of scrambling.
+
+### Active Network Segmentation & Containment Mindset
+In multi-machine Finals networks, treat your **DMZ / internet-facing web
+servers** as permanently hostile toward your **internal Domain Controller and
+database subnet**:
+* Restrict internal firewalls so web servers can talk *only* to the specific DB
+  port they require (e.g., TCP `3306` or `5432`)—never allow SSH (`22`), RDP
+  (`3389`), WinRM (`5985`/`5986`), or SMB (`445`) *from* a public web server
+  *into* your internal management subnet.
+* Even if Red Team pops an outdated CMS on your web server, tight east-west
+  segmentation plus default-deny egress traps them inside one box and protects
+  the rest of your scoring infrastructure.
 ## Rapid Red Team Persistence Hunting Reference {#sec-rt-hunting}
 
 ### Linux Live-Hunt Commands (Ubuntu, Mint, Debian, and AlmaLinux)

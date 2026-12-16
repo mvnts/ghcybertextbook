@@ -15,9 +15,14 @@ book:
 format:
   pdf:
     documentclass: scrreprt
+    colorlinks: true
+    linkcolor: black
+    urlcolor: black
     include-in-header:
       text: |
         \usepackage{pdfpages}
+        \let\oldmaketitle\maketitle
+        \renewcommand{\maketitle}{\includepdf[pages=1]{cover.pdf}\oldmaketitle}
     include-before-body:
       text: |
         \includepdf[pages=1]{cover.pdf}

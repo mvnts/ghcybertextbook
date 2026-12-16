@@ -21,8 +21,4 @@ format:
     include-in-header:
       text: |
         \usepackage{pdfpages}
-        \let\oldmaketitle\maketitle
-        \renewcommand{\maketitle}{\includepdf[pages=1]{cover.pdf}\oldmaketitle}
-    include-before-body:
-      text: |
-        \includepdf[pages=1]{cover.pdf}
+        \renewcommand{\maketitle}{\includepdf[pages=1]{cover.pdf}}

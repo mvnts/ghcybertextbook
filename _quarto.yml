@@ -28,6 +28,8 @@ format:
   pdf:
     documentclass: scrreprt
     pdf-engine: xelatex
+    geometry:
+      - margin=0.85in
     mainfont: "DejaVu Sans"
     monofont: "DejaVu Sans Mono"
     colorlinks: true
@@ -37,3 +39,6 @@ format:
       text: |
         \usepackage{pdfpages}
         \renewcommand{\maketitle}{\includepdf[pages=1]{cover.pdf}}
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,fontsize=\small,commandchars=\\\{\}}
+        \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,fontsize=\small}

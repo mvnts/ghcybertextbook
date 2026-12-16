@@ -1,0 +1,195 @@
+# Linux Troubleshooting & Rapid Recovery Under Pressure {#sec-linux-recovery}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Execute a 60-second diagnostic triage flow whenever a critical Linux
+  service refuses to start or drops offline.
+- Resolve stuck `apt`/`dpkg` lock files, broken dependencies, and
+  accidentally overwritten configuration files safely.
+- Recover from a broken `/etc/sudoers` file or PAM authentication lockout
+  without losing your competition VM.
+- Undo firewall lockouts and identify which exact change caused a sudden
+  Scoring Engine penalty.
+:::
+
+## The 60-Second Broken Service Triage Flow {#sec-service-triage}
+
+Every competitor eventually breaks a critical service during hardening—a
+missing semicolon in `nginx.conf`, a typo in `sshd_config`, or a bad
+permission on `/var/www`. Do not panic and do not blindly reinstall the
+service. Run these four steps in order:
+
+1. **Read the Exact Failure Reason (Never Guess):**
+   ```bash
+   sudo systemctl status <service> --no-pager -l
+   sudo journalctl -xeu <service> -n 40 --no-pager
+   ```
+2. **Run the Service's Built-In Syntax Validator:**
+
+   | Service | Syntax Check Command | Common Cause of Failure |
+   | :--- | :--- | :--- |
+   | **OpenSSH** | `sudo sshd -t` | Misspelled directive or conflicting line in `/etc/ssh/sshd_config.d/`. |
+   | **Apache2 / httpd** | `sudo apache2ctl -t` or `sudo httpd -t` | Bad `<Directory>` tag, missing module, or typo in `security.conf`. |
+   | **Nginx** | `sudo nginx -t` | Missing trailing `;` or mismatched `{ }` braces. |
+   | **BIND9 DNS** | `sudo named-checkconf` | Missing `;` in `named.conf.options` or bad zone serial/syntax. |
+   | **Samba** | `testparm -s` | Invalid parameter name in `/etc/samba/smb.conf`. |
+   | **Postfix** | `sudo postfix check` | Bad ownership/permissions on spool directories or syntax error in `main.cf`. |
+   | **VSFTPD** | `sudo vsftpd /etc/vsftpd.conf` | Trailing spaces after `YES`/`NO`, or SSL enabled without valid cert path! |
+
+3. **Check Port Binding & Firewall Reachability:**
+   ```bash
+   sudo ss -tulpn | grep -E ":22|:80|:443|:21|:53"
+   # Test locally on loopback to separate app failure from firewall block
+   curl -I [http://127.0.0.1](http://127.0.0.1)
+   ```
+4. **Check Permissions & MAC Denials:**
+   * If a daemon starts cleanly but returns `Permission Denied` or `403`,
+     check directory execute bits (`chmod 755` on parent folders), ownership
+     (`www-data` or `apache`), and MAC logs (`ausearch -m avc -ts recent` or
+     `dmesg | grep -i apparmor`).
+
+::: {.callout-tip title="Competition Pro Tip"}
+Before editing *any* critical service config file, copy it to a quick backup
+first: `sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak`. If your edit
+breaks the service or triggers a penalty, `sudo mv /etc/ssh/sshd_config.bak
+/etc/ssh/sshd_config` restores the exact working state in 2 seconds.
+:::
+
+---
+
+## Fixing Broken `apt`, `dpkg`, and `dnf` Package Managers {#sec-pkg-recovery}
+
+### 1. Stuck `apt` / `dpkg` Lock Error
+If `apt` prints `Could not get lock /var/lib/dpkg/lock-frontend`, **first
+check if Software Updater or `unattended-upgrades` is genuinely running**—killing
+an active install can corrupt the package database:
+
+```bash
+# Check if an apt/dpkg process is actively running
+ps aux | grep -iE "apt|dpkg|unattended"
+
+# Wait for it to finish. ONLY if stuck/crashed after verifying no active write:
+sudo dpkg --configure -a
+sudo apt --fix-broken install -y
+```
+
+### 2. Fixing Broken Repositories & Signatures
+If `sudo apt update` fails with `404 Not Found` or `Failed to fetch`:
+* Check `/etc/hosts` first—a competition trap or Red Team may have redirected
+  `archive.ubuntu.com` or `security.ubuntu.com` to `127.0.0.1`.
+* Inspect `/etc/apt/sources.list` and `/etc/apt/sources.list.d/*.list` for
+  corrupted URLs or dead third-party PPAs. Comment out broken third-party
+  `.list` files (leaving official distro repos intact) and re-run
+  `sudo apt update`.
+* On AlmaLinux/Fedora, clear stale cache with `sudo dnf clean all && sudo dnf makecache`.
+
+### 3. Restoring a Mangled Config File From Its Package
+If you accidentally corrupted a system config file and did not make a `.bak`
+copy, extract a clean default copy without wiping the whole VM:
+
+```bash
+# Debian / Ubuntu / Mint: restore missing/default conffiles cleanly
+sudo apt -o Dpkg::Options::="--force-confask,confnew" \
+  install --reinstall <package-name>
+
+# AlmaLinux / Fedora: reinstall package to restore binaries/defaults
+sudo dnf reinstall -y <package-name>
+```
+
+---
+
+## Emergency Recovery From Lockouts (`sudo`, PAM, Firewall) {#sec-lockout-recovery}
+
+### 1. Recovering From a Broken `/etc/sudoers` File
+If someone edited `/etc/sudoers` directly with `nano` instead of `visudo` and
+introduced a syntax error, `sudo` refuses to run (`parse error in /etc/sudoers`).
+
+* **Fix Without Rebooting (Desktop VM):** Use Polkit's **`pkexec`** to launch
+  `visudo` as root:
+  ```bash
+  pkexec visudo
+  # Or fix a broken drop-in file inside /etc/sudoers.d/:
+  pkexec visudo -f /etc/sudoers.d/brokenfile
+  ```
+* **Verify Before Closing:** Run `sudo visudo -c` until it prints
+  `parsed OK`.
+
+### 2. Recovering From a Broken PAM Configuration
+If a bad edit to `/etc/pam.d/common-auth` or `common-password` rejects all
+logins:
+* **Use Your Open Backup Root Shell:** Always keep one `sudo -i` terminal
+  open while editing PAM. Run `pam-auth-update --force` (Debian/Ubuntu/Mint)
+  or `authselect select sssd --force` (AlmaLinux/Fedora) to regenerate clean,
+  working PAM stacks instantly.
+* **Last-Resort Local Console Recovery (Training / When Permitted):** Reboot
+  to GRUB, select Recovery Mode $\rightarrow$ **Drop to root shell prompt**,
+  remount root read-write (`mount -o remount,rw /`), repair the broken file,
+  and reboot cleanly.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never reboot a CyberPatriot VM while `apt upgrade` or a Scoring Engine
+upload is actively writing files, and never force-kill the VM power in
+VMware unless the OS is completely frozen. Always test `sudo` in a *second*
+terminal window before closing your backup root shell.
+:::
+
+### 3. Reversing a Sudden Scoring Engine Penalty
+If your score drops by 5–10 points right after a batch of changes:
+1. Check the **Scoring Report** immediately—penalties explicitly name the
+   broken requirement (e.g., *Critical Service Down* or *Authorized User
+   Removed*).
+2. Open your team's **running changelog** to see the last 3 actions taken.
+3. If you accidentally deleted an authorized user, recreate them immediately
+   (`sudo adduser <user>`), restore their exact README group memberships
+   (`sudo adduser <user> <group>`), and set a strong password.
+4. If you accidentally blocked a critical port in `ufw` or `firewalld`,
+   check `sudo ufw status numbered`, delete the offending deny rule
+   (`sudo ufw delete <number>`), and add the explicit allow rule.
+
+## Worked Competition Scenario
+
+**Scenario:** Thirty minutes before the end of Round 2, a teammate edits
+`/etc/vsftpd.conf` and `/etc/sudoers` simultaneously. Suddenly `vsftpd` fails
+to start (triggering a **-5 Penalty: Critical Service Down**) and running
+`sudo systemctl status vsftpd` fails with `sudo: parse error in /etc/sudoers
+near line 28`.
+
+**Resolution:**
+1. **Restore `sudo` first:** Run `pkexec visudo`, fix the syntax error on
+   line 28, save, and confirm `sudo visudo -c` prints `parsed OK`.
+2. **Diagnose `vsftpd`:** Run `sudo journalctl -xeu vsftpd -n 20` and
+   `sudo vsftpd /etc/vsftpd.conf`. Output reveals `500 OOPS: unrecognised
+   variable in config file: anonymous_enable = NO` (spaces around `=` are
+   illegal in `vsftpd.conf`!).
+3. **Fix & Verify:** Remove the spaces (`anonymous_enable=NO`), run
+   `sudo systemctl restart vsftpd`, confirm port `21` is listening with
+   `sudo ss -tlnp | grep :21`, and verify the penalty disappears on the next
+   Scoring Report refresh.
+
+## Quick-Reference Checklist
+
+- Always make a `.bak` copy before editing critical service configs.
+- Diagnose broken services in order: `systemctl status` $\rightarrow$
+  `journalctl -xeu` $\rightarrow$ syntax checker (`sshd -t`, `nginx -t`,
+  `apache2ctl -t`, `named-checkconf`) $\rightarrow$ `ss -tulpn`.
+- Never kill an active `apt` process; fix interrupted installs with
+  `sudo dpkg --configure -a && sudo apt --fix-broken install`.
+- Recover a broken `/etc/sudoers` file without rebooting using `pkexec visudo`.
+- Always keep an open `sudo -i` backup shell while modifying PAM or firewall
+  rules.
+
+## Review Questions & Drills
+
+1. You edit `/etc/vsftpd.conf` and restart `vsftpd`, and it immediately exits
+   with a failure status. What two commands show you the exact line causing
+   the error?
+2. A teammate broke `/etc/sudoers` with a typo so `sudo` refuses to run on
+   Ubuntu Desktop. What command lets you open `visudo` as root without
+   rebooting the VM?
+3. Why should you check `ps aux | grep -iE "apt|dpkg"` before trying to clear
+   a `/var/lib/dpkg/lock-frontend` error?
+4. `sudo apt update` fails with connection refused on every official Ubuntu
+   mirror even though your browser can reach other sites. What single file in
+   `/etc/` should you inspect immediately?
+5. What single command regenerates clean default PAM configuration files on
+   Ubuntu/Debian versus AlmaLinux if a manual PAM edit breaks logins?

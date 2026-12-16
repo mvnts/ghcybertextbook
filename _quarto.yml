@@ -5,7 +5,8 @@ book:
   title: "Maddoc of Wisdom"
   author: "Maddox Sanoy, Gevorg Marutyan, Gem ini, Anne Thropic"
   chapters:
-    
+    - index.qmd
+    - chapters/chapter-01.qmd
 
 format:
   pdf:

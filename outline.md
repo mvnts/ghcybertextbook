@@ -15,7 +15,7 @@
   * Forensics-first workflow, decoding obfuscation (Base64, Base32, Hex, ROT13), Windows and Linux artifact hunting, log analysis, file metadata/steganography, and persistence triage.
 
 ## Part II: Specialty 1 — Windows Desktop & Windows Server
-* **Chapter 4: Windows Architecture, Users, and Access Control** (`chapters/windows/users-access.qmd`) `[Planned]`
+* **Chapter 4: Windows Architecture, Users, and Access Control** (`chapters/windows/users-access.qmd`) `[Drafted]`
   * Local users and groups (`lusrmgr.msc`, `net user`, PowerShell), NTFS & share permissions, UAC, blank/weak passwords, and eliminating unauthorized accounts/admins safely.
 * **Chapter 5: Local Security Policy, Group Policy, and Auditing** (`chapters/windows/gpo-auditing.qmd`) `[Planned]`
   * Configuring `secpol.msc`, `gpedit.msc`, and `auditpol`: password complexity, reversible encryption, lockout threshold/duration, CTRL+ALT+DEL, User Rights Assignment, Security Options, and Event Viewer auditing.

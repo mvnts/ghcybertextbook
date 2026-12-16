@@ -1,0 +1,530 @@
+# Windows Architecture, Users, and Access Control {#sec-win-users-access}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+
+- Explain how Windows identifies users and groups with **Security Identifiers (SIDs)** and access tokens, and why that matters when you remove or rename an account.
+- Audit every local account and privileged group against the README using the GUI, `net` commands, and PowerShell, including accounts that `net user` hides.
+- Fix blank, weak, non-expiring, and auto-logon passwords without locking yourself out of the image.
+- Read and repair **NTFS permissions** and **share permissions**, and predict a user's effective access when both apply.
+- Configure **User Account Control (UAC)** to its most secure setting and explain what each UAC registry value does.
+:::
+
+## How Windows Identifies Users {#sec-win-identity}
+
+Windows does not track users by name. Every account, group, and computer gets a **Security Identifier (SID)**, a unique string such as `S-1-5-21-3623811015-3361044348-30300820-1013`. File permissions, group memberships, and privileges are all stored against the SID. The name is only a label.
+
+Three consequences follow, and each one shows up in competition images:
+
+* **Renaming an account keeps all of its rights.** An image author can rename a backdoor administrator to `Guest2` or `HelpDesk`, and it stays an administrator.
+* **Deleting an account and recreating it with the same name gives a new SID.** The new account does not get back the old account's file permissions or profile.
+* **Deleted accounts leave orphaned SIDs behind.** If a file or group still references a removed account, Windows shows the raw SID (for example `S-1-5-21-...-1009`) where the name used to be.
+
+The last part of a SID, the **Relative Identifier (RID)**, tells you what kind of account it is:
+
+| SID or RID | Account or group | What to do in a round |
+| :--- | :--- | :--- |
+| RID `500` | Built-in **Administrator** | Never delete. Keep it disabled unless the README requires it. |
+| RID `501` | Built-in **Guest** | Never delete. Disable it. |
+| RID `503`, `504` | `DefaultAccount`, `WDAGUtilityAccount` | System accounts. Leave them disabled and alone. |
+| RID `1000` and up | Accounts people created | Audit every one against the README. |
+| `S-1-5-32-544` | **Administrators** group | Must contain only authorized administrators. |
+| `S-1-5-32-545` | **Users** group | Normal home for authorized standard users. |
+
+```powershell
+# Show every local account with its SID, so renamed built-in accounts stand out
+Get-LocalUser | Select-Object Name, Enabled, SID | Sort-Object SID
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+Sort by SID instead of by name. An account whose SID ends in `-500` is the built-in Administrator no matter what it is called now, and an account named `Administrator` that does not end in `-500` was created by someone else.
+:::
+
+### Access Tokens
+
+When you sign in, Windows builds an **access token** for your session. The token lists your user SID, the SIDs of every group you belong to, and the **privileges** you hold (such as the right to back up files or shut down the system). Every program you start carries a copy of that token, and Windows checks it against a file's permissions each time the program opens the file.
+
+Two things come out of this design. Group changes do not affect sessions that are already open, so a user you just removed from Administrators keeps admin rights until they sign out. And you can see exactly what a session holds:
+
+```powershell
+whoami /user      # your SID
+whoami /groups    # every group in your current token
+whoami /priv      # every privilege in your current token
+```
+
+## Auditing Local Users and Groups {#sec-win-account-audit}
+
+Account auditing is the most reliable source of points on a Windows image. Almost every round scores at least one unauthorized user, one unauthorized administrator, and one bad password setting. Work through every account with the same decision process each time.
+
+![Auditing each local account against the README.](../../figures/windows-account-audit.pdf){#fig-win-account-audit width="95%"}
+
+### The Three Places to Look
+
+| Tool | How to open it | Strength | Weakness |
+| :--- | :--- | :--- | :--- |
+| **Local Users and Groups** | `lusrmgr.msc`, or `compmgmt.msc > System Tools > Local Users and Groups` | Shows every account, its flags, and every group | Not available on Home editions |
+| **Command Prompt** | `net user`, `net localgroup` | Fast, works everywhere | `net user` hides accounts whose names end in `$` |
+| **PowerShell** | `Get-LocalUser`, `Get-LocalGroupMember` | Shows hidden accounts and every property | `Get-LocalGroupMember` can fail on orphaned SIDs |
+
+The **Settings > Accounts > Other users** page is the least reliable of all. It hides built-in accounts and does not show group membership, so use it only to confirm what the other tools already told you.
+
+### Listing Accounts
+
+```powershell
+# Every local account with the properties that get scored
+Get-LocalUser |
+  Select-Object Name, Enabled, PasswordRequired, PasswordExpires,
+                UserMayChangePassword, PasswordLastSet, LastLogon |
+  Format-Table -AutoSize
+```
+
+```text
+C:\> net user
+
+User accounts for \\WIN11-IMAGE
+-------------------------------------------------------------------------------
+Administrator            DefaultAccount           Guest
+jkim                     lbrooks                  mvega
+rpatel                   tnguyen                  WDAGUtilityAccount
+The command completed successfully.
+```
+
+Compare the two outputs. Any account that appears in `Get-LocalUser` but not in `net user` has a name ending in `$`, which is a classic way to hide a backdoor account from a quick audit.
+
+::: {.callout-important title="National Finals Depth"}
+Accounts can also be hidden from the sign-in screen with a registry value under this key:
+
+```text
+HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList
+```
+
+Each value under that key is an account name, and a value of `0` hides that account from the sign-in screen. Delete any entry for an account the README does not authorize to be hidden.
+
+```powershell
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -ErrorAction SilentlyContinue
+```
+:::
+
+### Auditing Privileged Groups
+
+The Administrators group is the obvious one, but several other built-in groups grant powerful rights. Check all of them.
+
+| Group | What membership allows | Typical README status |
+| :--- | :--- | :--- |
+| **Administrators** | Full control of the machine | Only the listed administrators |
+| **Backup Operators** | Read and restore any file, ignoring NTFS permissions | Usually empty |
+| **Remote Desktop Users** | Sign in over RDP | Only users the README says need RDP |
+| **Remote Management Users** | Connect with PowerShell Remoting (WinRM) | Usually empty |
+| **Hyper-V Administrators** | Full control of virtual machines on the host | Usually empty |
+| **Network Configuration Operators** | Change IP and network settings | Usually empty |
+| **Event Log Readers** | Read the Security and other event logs | Usually empty |
+| **Power Users** | Legacy group with no extra rights in modern Windows | Should be empty; membership is a red flag |
+
+```powershell
+# Members of every group that has at least one member
+Get-LocalGroup | ForEach-Object {
+  $members = Get-LocalGroupMember -Group $_.Name -ErrorAction SilentlyContinue
+  if ($members) { "`n== $($_.Name) =="; $members.Name }
+}
+```
+
+```text
+C:\> net localgroup Administrators
+Alias name     Administrators
+Comment        Administrators have complete and unrestricted access to the computer/domain
+
+Members
+-------------------------------------------------------------------------------
+Administrator
+jkim
+mvega
+tnguyen
+The command completed successfully.
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+If `Get-LocalGroupMember -Group Administrators` fails with an error such as "Failed to compare two elements in the array," the group contains an orphaned SID from a deleted account. Fall back to `net localgroup Administrators`, which still lists the live members, and remove the orphan in `lusrmgr.msc` (it shows as a raw `S-1-5-21-...` string).
+:::
+
+### Fixing Group Membership
+
+```powershell
+# Demote an unauthorized administrator (keeps the account and its files)
+Remove-LocalGroupMember -Group "Administrators" -Member "jkim"
+
+# Promote an authorized administrator who is missing from the group
+Add-LocalGroupMember -Group "Administrators" -Member "rpatel"
+
+# Make sure a demoted user is still in Users so they can sign in
+Add-LocalGroupMember -Group "Users" -Member "jkim" -ErrorAction SilentlyContinue
+```
+
+```text
+:: The same changes with net commands
+net localgroup Administrators jkim /delete
+net localgroup Administrators rpatel /add
+net localgroup Users jkim /add
+```
+
+Demote when the README lists the person as an authorized standard user. Delete only when the person is not in the README at all.
+
+### Removing Unauthorized Accounts Safely
+
+Deleting the wrong account is one of the most common penalties in CyberPatriot, and it cannot be undone with the same SID. Before you delete anything, read the README twice and solve every Forensics Question. Forensics answers often live in the unauthorized user's profile folder.
+
+```powershell
+# 1. Disable first if you are unsure. This is fully reversible.
+Disable-LocalUser -Name 'svc_backup$'
+
+# 2. Delete once you are certain the README does not authorize the account.
+Remove-LocalUser -Name 'svc_backup$'
+```
+
+Deleting an account leaves its profile folder in `C:\Users\`. The folder can still hold prohibited files, so remove the profile too, after the Forensics Questions are answered:
+
+```powershell
+# Remove the leftover profile of a deleted account
+Get-CimInstance -ClassName Win32_UserProfile |
+  Where-Object { $_.LocalPath -eq 'C:\Users\svc_backup$' } |
+  Remove-CimInstance
+```
+
+The GUI route is `sysdm.cpl > Advanced > User Profiles > Settings`, where deleted accounts appear as "Account Unknown."
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Some accounts exist to run services. Before you delete an account with a name like `svc_sql`, `IUSR_web`, or `ftpuser`, check whether a critical service runs under it:
+
+```powershell
+Get-CimInstance Win32_Service | Select-Object Name, StartName, State |
+  Where-Object { $_.StartName -notmatch 'LocalSystem|LocalService|NetworkService' }
+```
+
+If a README-required service depends on the account, keep it, give it a strong password, and make sure it is not in Administrators.
+:::
+
+### Adding Missing Authorized Users
+
+READMEs sometimes ask you to create an account for a new employee. Create it exactly as written, including capitalization.
+
+```text
+:: The * makes net user prompt for the password so it never appears on screen
+net user dokafor * /add
+net localgroup Users
+```
+
+Confirm the new account appears in the Users group. If the README says the new user is an administrator, add them to Administrators as well.
+
+## Password Hygiene for Individual Accounts {#sec-win-passwords}
+
+Password policy (minimum length, complexity, lockout) is set machine-wide with Local Security Policy, which the next chapter covers. This section covers the per-account flags that policy does not fix on its own.
+
+| Problem | How to spot it | Fix |
+| :--- | :--- | :--- |
+| Password not required | `PasswordRequired` is `False` in `Get-LocalUser`; `net user <name>` shows "Password required No" | `net user <name> /passwordreq:yes`, then set a strong password |
+| Password never expires | `PasswordExpires` is empty | `Set-LocalUser -Name <name> -PasswordNeverExpires $false` |
+| User cannot change password | `UserMayChangePassword` is `False` | `Set-LocalUser -Name <name> -UserMayChangePassword $true` |
+| Weak or default password | You cannot read passwords, so assume every one is weak | Set a new strong password for every authorized user |
+| Password must be changed at next sign-in (when the README asks) | `net user <name>` | `net user <name> /logonpasswordchg:yes` |
+
+A `PasswordRequired` value of `False` does not mean the password is blank right now. It means Windows allows the account to have a blank password, which is the scored misconfiguration.
+
+### Setting Strong Passwords
+
+```powershell
+# Prompt for the password so it is never typed in plain text
+$pw = Read-Host -AsSecureString "New password"
+Set-LocalUser -Name "lbrooks" -Password $pw
+```
+
+In a timed round, many teams set one strong password for every enabled account except the one they are signed in as:
+
+```powershell
+$pw = Read-Host -AsSecureString "Strong password for all other users"
+Get-LocalUser |
+  Where-Object { $_.Enabled -and $_.Name -ne $env:USERNAME } |
+  ForEach-Object { Set-LocalUser -Name $_.Name -Password $pw }
+```
+
+Write the password down on your team's scratch sheet. Changing the password of the account you are signed in as is allowed, but if you forget it and the image locks, you lose the image. Some READMEs also say not to change the main user's password, so check first.
+
+::: {.callout-important title="National Finals Depth"}
+Look for **auto-logon**, which stores a password in plain text in the registry so the machine signs in by itself:
+
+```powershell
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" |
+  Select-Object AutoAdminLogon, DefaultUserName, DefaultPassword
+```
+
+If `AutoAdminLogon` is `1` or `DefaultPassword` holds a value, set `AutoAdminLogon` to `0` and delete `DefaultPassword`. In the GUI, run `netplwiz` and check "Users must enter a user name and password to use this computer."
+:::
+
+## NTFS Permissions {#sec-win-ntfs}
+
+Every file and folder on an **NTFS** volume has an **Access Control List (ACL)**, a list of entries that each grant or deny a permission to one SID. Each entry is an **Access Control Entry (ACE)**.
+
+### Basic Permissions
+
+The Security tab shows six basic permissions. Each is a bundle of finer-grained "special" permissions.
+
+| Basic permission | What it allows | `icacls` code |
+| :--- | :--- | :--- |
+| **Full control** | Everything, including changing permissions and taking ownership | `F` |
+| **Modify** | Read, write, and delete | `M` |
+| **Read & execute** | Read files and run programs | `RX` |
+| **List folder contents** | See what is inside a folder (folders only) | `RX` with inheritance to folders only |
+| **Read** | Open files and view attributes | `R` |
+| **Write** | Create files and change contents | `W` |
+
+The dangerous combination is a broad group with a write-level permission. If `Everyone`, `Users`, or `Authenticated Users` has Full control or Modify on a sensitive folder, any account on the machine can change or plant files there.
+
+### Inheritance and Precedence
+
+Folders pass their ACEs down to the files and subfolders inside them. An ACE that came from a parent is **inherited**, and one set directly on the object is **explicit**. When ACEs conflict, Windows applies them in this order, and the first match for a permission decides it:
+
+1. Explicit deny
+2. Explicit allow
+3. Inherited deny
+4. Inherited allow (from the nearest parent first)
+
+So an explicit allow on a file beats a deny inherited from its folder. If more than one group grants a user permissions, the allows add together.
+
+### Reading ACLs with `icacls`
+
+```text
+C:\> icacls D:\Finance
+D:\Finance BUILTIN\Administrators:(OI)(CI)(F)
+           NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+           WIN11-IMAGE\Accounting:(OI)(CI)(M)
+           Everyone:(OI)(CI)(F)
+```
+
+The letters in parentheses before the permission are inheritance flags:
+
+| Flag | Meaning |
+| :--- | :--- |
+| `(OI)` | Object inherit: files inside get this entry |
+| `(CI)` | Container inherit: subfolders inside get this entry |
+| `(IO)` | Inherit only: applies to children, not to this folder |
+| `(NP)` | Do not propagate further than one level |
+| `(I)` | This entry was inherited from a parent |
+
+In the example, `Everyone:(OI)(CI)(F)` gives every account on the machine full control of the Finance folder and everything in it. That is the vulnerability.
+
+### Fixing ACLs
+
+```text
+:: Remove an over-broad entry
+icacls D:\Finance /remove Everyone
+
+:: Grant a group Modify on the folder and everything inside it
+icacls D:\Finance /grant "Accounting:(OI)(CI)M"
+
+:: Stop inheriting from the parent but keep a copy of the current entries
+icacls D:\Finance /inheritance:d
+
+:: Throw away explicit entries and go back to the inherited defaults (whole tree)
+icacls D:\Finance /reset /T
+```
+
+In the GUI, the same work happens in `Properties > Security > Edit` for simple changes and `Properties > Security > Advanced` for inheritance and special permissions.
+
+::: {.callout-tip title="Competition Pro Tip"}
+When you cannot tell what a user can actually do, use `Properties > Security > Advanced > Effective Access`. Pick the user, click **View effective access**, and Windows does the precedence math for you, including every group the user belongs to.
+:::
+
+### Where to Look
+
+You cannot read every ACL on the disk in four hours. Start with the folders that matter most:
+
+* Any folder the README mentions (shared company data, a web root such as `C:\inetpub\wwwroot`)
+* Every folder under `C:\Users\` (one user should not be able to open another user's profile)
+* `C:\Program Files` and `C:\Program Files (x86)` (if `Users` can write here, any account can replace a program that administrators run)
+* Folders that hold service programs (weak ACLs on service binaries are covered in the Windows Server chapter)
+
+```powershell
+# Flag folders where broad groups have write-level rights
+$broad = 'Everyone|BUILTIN\\Users|Authenticated Users'
+$dirs  = Get-ChildItem C:\Users, 'C:\Program Files', D:\ -Directory -ErrorAction SilentlyContinue
+foreach ($dir in $dirs) {
+  (Get-Acl $dir.FullName).Access |
+    Where-Object {
+      $_.IdentityReference -match $broad -and
+      $_.AccessControlType -eq 'Allow' -and
+      $_.FileSystemRights -match 'FullControl|Modify|Write'
+    } |
+    ForEach-Object { "{0}  {1}  {2}" -f $dir.FullName, $_.IdentityReference, $_.FileSystemRights }
+}
+```
+
+This check is read-only. Review each hit before changing it, because some folders (such as a shared upload folder the README requires) are supposed to be writable.
+
+## Share Permissions {#sec-win-shares}
+
+A **share** makes a folder available over the network as `\\COMPUTER\ShareName`. Shares have their own small permission list, separate from NTFS:
+
+| Share permission | Allows |
+| :--- | :--- |
+| **Read** | Open and copy files |
+| **Change** | Read, plus create, edit, and delete |
+| **Full Control** | Change, plus edit the share's permissions |
+
+When someone connects over the network, Windows checks both lists and the user gets whichever is more restrictive. When someone signs in at the machine, only NTFS applies.
+
+![Share permissions only limit network access. NTFS always applies.](../../figures/share-ntfs-access.pdf){#fig-share-ntfs width="90%"}
+
+```powershell
+# List every share and who can reach it
+Get-SmbShare
+Get-SmbShareAccess -Name "Finance"
+
+# Remove Everyone and grant only the group the README names
+Revoke-SmbShareAccess -Name "Finance" -AccountName "Everyone" -Force
+Grant-SmbShareAccess  -Name "Finance" -AccountName "Accounting" -AccessRight Change -Force
+```
+
+A common setup is to give the share Full Control or Change to the right group and do the fine-grained control in NTFS. The scored mistake is a share granting `Everyone` Full Control on top of loose NTFS permissions.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Do not remove `ADMIN$`, `C$`, or `IPC$`. These **administrative shares** are created by Windows and come back after a restart anyway. Remove a share you created or found only when the README does not require it, with `Remove-SmbShare -Name <name> -Force`. Hidden custom shares (names ending in `$`) and SMB hardening are covered in the Windows Server chapter.
+:::
+
+## User Account Control {#sec-win-uac}
+
+**User Account Control (UAC)** limits what administrators can do by default. When an administrator signs in, Windows builds two access tokens: a **filtered token** with the Administrators group set to deny-only, and a **full token** with every admin right. The desktop and every program start with the filtered token. A program gets the full token only after the UAC prompt is approved.
+
+![How UAC splits an administrator's session into two tokens.](../../figures/uac-tokens.pdf){#fig-uac-tokens width="70%"}
+
+You can see the split yourself. Run `whoami /groups` in a normal Command Prompt and the Administrators line says "Group used for deny only." Run it again in a Command Prompt started with **Run as administrator** and the same line says "Enabled group."
+
+UAC matters because malware that runs as a signed-in administrator inherits the filtered token. Without UAC, it would get full control of the machine silently.
+
+### UAC Settings
+
+The quick GUI control is the slider in `UserAccountControlSettings.exe` (Control Panel > User Accounts > Change User Account Control settings). The most secure position, **Always notify**, is the one to use in competition unless the README says otherwise.
+
+Each slider position is a combination of registry values under this key, and Scoring Engines usually check the values directly:
+
+```text
+HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
+```
+
+
+| Value and secure setting | Meaning |
+| :------------------------------------------- | :------------------------------------------------------ |
+| `EnableLUA` = `1` | UAC is on. `0` turns UAC off completely (requires a restart to change). |
+| `ConsentPromptBehaviorAdmin` = `2` | Administrators get a consent prompt on the secure desktop for every elevation. The default `5` skips the prompt for Windows' own programs, and `0` elevates silently. |
+| `ConsentPromptBehaviorUser` = `1` or `0` | Standard users get a credential prompt on the secure desktop (`1`) or elevation requests are automatically denied (`0`). Default is `3`. |
+| `PromptOnSecureDesktop` = `1` | The prompt appears on the dimmed secure desktop, where other programs cannot click it for you. |
+| `FilterAdministratorToken` = `1` | The built-in Administrator account also gets a filtered token. |
+
+```powershell
+$uac = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+
+# Audit current values
+Get-ItemProperty $uac |
+  Select-Object EnableLUA, ConsentPromptBehaviorAdmin, ConsentPromptBehaviorUser,
+                PromptOnSecureDesktop, FilterAdministratorToken
+
+# Apply the "Always notify" baseline
+Set-ItemProperty $uac -Name EnableLUA                  -Value 1
+Set-ItemProperty $uac -Name ConsentPromptBehaviorAdmin -Value 2
+Set-ItemProperty $uac -Name PromptOnSecureDesktop      -Value 1
+Set-ItemProperty $uac -Name FilterAdministratorToken   -Value 1
+```
+
+The same settings appear in Local Security Policy under `Security Settings > Local Policies > Security Options`, in the policies whose names start with "User Account Control:". The next chapter covers that console in depth.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+If `EnableLUA` was `0` and you set it to `1`, the change takes effect only after a restart. Restart the image only after saving your Forensics answers and confirming the Scoring Engine is running, and expect any program that relied on silent admin rights to start prompting.
+:::
+
+## Worked Competition Scenario
+
+**README excerpt (Windows 11 image):**
+
+```text
+Authorized Administrators:
+  mvega (you)        password: Cyb3rPatr!ot
+  tnguyen
+  rpatel
+
+Authorized Users:
+  jkim
+  lbrooks
+  dokafor   (new hire: create this account)
+
+Critical services: none. Company files are shared from D:\Finance
+for the Accounting group only.
+```
+
+**Forensics Question 1:** "What is the name of the account that owns the file `D:\Finance\payroll_export.csv`?"
+
+**Investigation and fixes:**
+
+1. **Forensics first.** Before touching any account, answer the question:
+
+   ```powershell
+   (Get-Acl D:\Finance\payroll_export.csv).Owner
+   ```
+
+   The output is `WIN11-IMAGE\svc_backup$`. Save the answer `svc_backup$` and confirm the points appear on the Scoring Report.
+
+2. **Find every account.** `net user` lists nine accounts, but `Get-LocalUser` lists ten. The extra one is `svc_backup$`, hidden from `net user` by its trailing `$`. It is not in the README.
+
+3. **Check privileged groups.** `net localgroup Administrators` shows `Administrator`, `jkim`, `mvega`, and `tnguyen`. `rpatel` is missing and `jkim` should not be there. `net localgroup "Backup Operators"` shows `svc_backup$`.
+
+4. **Fix group membership.**
+
+   ```text
+   net localgroup Administrators jkim /delete
+   net localgroup Administrators rpatel /add
+   ```
+
+5. **Remove the backdoor account and its profile.**
+
+   ```powershell
+   Remove-LocalUser -Name 'svc_backup$'
+   Get-CimInstance Win32_UserProfile |
+     Where-Object { $_.LocalPath -eq 'C:\Users\svc_backup$' } |
+     Remove-CimInstance
+   ```
+
+6. **Fix passwords.** `Get-LocalUser` shows `lbrooks` with `PasswordRequired` set to `False`. Run `net user lbrooks /passwordreq:yes`, then set strong passwords for every enabled account except `mvega`.
+
+7. **Disable Guest.** `Get-LocalUser Guest` shows it enabled. Run `Disable-LocalUser -Name Guest`.
+
+8. **Create the new hire.** Run `net user dokafor * /add` and confirm `dokafor` is in Users.
+
+9. **Fix the shared folder.** `icacls D:\Finance` shows `Everyone:(OI)(CI)(F)` and `Get-SmbShareAccess Finance` shows `Everyone` with Full access.
+
+   ```powershell
+   icacls D:\Finance /remove Everyone
+   icacls D:\Finance /grant "Accounting:(OI)(CI)M"
+   Revoke-SmbShareAccess -Name Finance -AccountName Everyone -Force
+   Grant-SmbShareAccess  -Name Finance -AccountName Accounting -AccessRight Change -Force
+   ```
+
+10. **Check UAC.** `ConsentPromptBehaviorAdmin` is `0`, so administrators elevate silently. Set it to `2` and set `PromptOnSecureDesktop` to `1`.
+
+Each step should raise the score. If a step lowers it, undo that step first and reread the README.
+
+## Quick-Reference Checklist
+
+- Read the README twice and answer every Forensics Question before changing any account.
+- Compare `net user` with `Get-LocalUser` to catch accounts ending in `$`, and check the `SpecialAccounts\UserList` registry key.
+- Sort accounts by SID to spot a renamed built-in Administrator (`-500`) or Guest (`-501`).
+- Make Administrators match the README exactly, then check Backup Operators, Remote Desktop Users, Remote Management Users, and the other privileged groups.
+- Disable unsure accounts first, then delete unauthorized accounts and their leftover profiles.
+- Turn on "password required," turn off "password never expires," and set strong passwords for every authorized user except the one you are signed in as.
+- Disable Guest and remove auto-logon credentials from the `Winlogon` registry key.
+- Remove write-level NTFS rights for `Everyone`, `Users`, and `Authenticated Users` on sensitive folders, and check `Effective Access` when unsure.
+- Remove `Everyone` from share permissions on README-listed shares, and leave `ADMIN$`, `C$`, and `IPC$` alone.
+- Set UAC to "Always notify" (`EnableLUA` `1`, `ConsentPromptBehaviorAdmin` `2`, `PromptOnSecureDesktop` `1`).
+
+## Review Questions & Drills
+
+1. An account named `HelpDesk` has a SID ending in `-500`. What is this account, and why does renaming it not change its rights?
+2. `net user` shows seven accounts but `Get-LocalUser` shows eight. What is the most likely explanation, and how do you find the missing account?
+3. A user is in the `Accounting` group, which has Modify on `D:\Finance` in NTFS. The `Finance` share grants `Everyone` Read. What can the user do when connecting over the network, and what can they do when signed in at the machine?
+4. A file inherits a deny Write entry from its folder and also has an explicit allow Write entry for the same user. Can the user write to the file? Explain using the precedence order.
+5. What does `ConsentPromptBehaviorAdmin = 0` allow malware running as a signed-in administrator to do, and what value fixes it?

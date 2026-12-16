@@ -1,0 +1,170 @@
+# Linux Account, PAM, Sudo, and Login Security {#sec-linux-auth}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Enforce password aging, default `UMASK`, and home-directory login controls in `/etc/login.defs`.
+- Configure **PAM** (`pam_pwquality`, `pam_unix`, and `pam_faillock`) for length, complexity, modern `yescrypt` hashing, null-password blocking, and account lockout.
+- Identify and replace weak legacy password hashes (`$1$` MD5 and DES) lingering inside `/etc/shadow`.
+- Audit `/etc/sudoers`, `/etc/sudoers.d/`, and display managers (`LightDM` / `GDM3`) to eliminate passwordless `sudo` and guest logins.
+:::
+
+## Hardening `/etc/login.defs` {#sec-login-defs}
+
+`/etc/login.defs` controls default password aging, account creation settings, and console login behavior. Open it with `sudo nano /etc/login.defs` (or `sudo xed /etc/login.defs` on Mint) and verify these key directives:
+
+```text
+PASS_MAX_DAYS   90
+PASS_MIN_DAYS   7
+PASS_WARN_AGE   14
+UMASK           027
+DEFAULT_HOME    no
+```
+
+* **`PASS_MIN_DAYS` (e.g., 3–7):** Stops users from immediately rotating back to an old compromised password.
+* **`PASS_MAX_DAYS` (e.g., 60–90):** Forces periodic password rotation instead of the insecure `99999` default.
+* **`DEFAULT_HOME no`:** Prohibits login if the system cannot `cd` into the user's home directory, preventing fallback to `/` with unintended environment behavior.
+* **Applying Aging to Existing Users:** Editing `/etc/login.defs` only affects *newly created* accounts. Apply aging to existing authorized users with `chage`:
+  ```bash
+  sudo chage -m 7 -M 90 -W 14 username
+  ```
+
+## Hardening PAM (Pluggable Authentication Modules) {#sec-linux-pam}
+
+**PAM** (`/etc/pam.d/`) governs how Linux verifies passwords, enforces complexity, hashes new passwords, and locks out brute-force attackers.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+A syntax typo inside `/etc/pam.d/common-auth` or `/etc/pam.d/common-password` can lock out `sudo` and every login on the machine. **Always keep a root shell open** (`sudo -i`) in a separate terminal window while editing PAM files, and test `sudo` in a new terminal before closing it.
+:::
+
+### 1. Block Null (Empty) Passwords
+In `/etc/pam.d/common-auth`, locate the `pam_unix.so` line and delete `nullok` (or `nullok_secure`):
+
+```text
+# Before (vulnerable)
+auth    [success=2 default=ignore]    pam_unix.so nullok
+
+# After (hardened)
+auth    [success=2 default=ignore]    pam_unix.so
+```
+
+### 2. Enforce Password Length, Complexity, History, and `yescrypt` Hashing
+Install `libpam-pwquality` if it is not present (`sudo apt install libpam-pwquality`), then edit `/etc/pam.d/common-password`:
+
+```text
+# Place pam_pwquality BEFORE pam_unix so weak passwords are rejected first
+password    requisite                        pam_pwquality.so retry=3 minlen=10 ucredit=-1 lcredit=-1 dcredit=-1 ocredit=-1 difok=3
+password    [success=1 default=ignore]       pam_unix.so obscure use_authtok try_first_pass yescrypt remember=5
+```
+
+* **Replace Weak Hashing:** If `pam_unix.so` lists `md5` or `sha256`, replace it with `yescrypt` (or `sha512` on older distros). `yescrypt` is memory-hard and vastly more resistant to GPU cracking than MD5 or SHA-512.
+* **Inspect `/etc/shadow` for Leftover Weak Hashes:** Changing `common-password` only updates hashes when passwords are *changed*. Inspect `/etc/shadow` with `sudo cat /etc/shadow` and look at the prefix after the first colon:
+  * `$1$` — **MD5** (obsolete/insecure)
+  * *No `$` prefix (13 characters)* — **DES** (extremely weak legacy crypt)
+  * `$5$` — SHA-256
+  * `$6$` — SHA-512
+  * `$y$` — **yescrypt** (modern standard)
+  
+  If any authorized user still has a `$1$` or 13-character DES hash, reset their password (`sudo passwd username`) *after* setting `yescrypt` in `common-password` so their stored hash upgrades to `$y$`.
+
+### 3. Configure Account Lockout (`pam_faillock`)
+Modern Ubuntu 22/24, Mint 21/22, and Debian 12 replace deprecated `pam_tally2` with **`pam_faillock`**. Configure it cleanly through `pam-auth-update` so system updates do not overwrite your rules:
+
+1. Create `/usr/share/pam-configs/faillock` (use **4 spaces**, not tabs, before the module lines):
+   ```text
+   Name: Enforce failed login attempt counter
+   Default: no
+   Priority: 0
+   Auth-Type: Primary
+   Auth:
+       [default=die] pam_faillock.so authfail
+       sufficient pam_faillock.so authsucc
+   ```
+2. Create `/usr/share/pam-configs/faillock_notify` (again, **4 spaces** indentation):
+   ```text
+   Name: Notify on failed login attempts
+   Default: no
+   Priority: 1024
+   Auth-Type: Primary
+   Auth:
+       requisite pam_faillock.so preauth
+   ```
+3. Set thresholds in `/etc/security/faillock.conf`:
+   ```text
+   deny = 5
+   fail_interval = 900
+   unlock_time = 900
+   ```
+4. Run `sudo pam-auth-update`, select both **Notify on failed login attempts** and **Enforce failed login attempt counter** using the spacebar, press Tab to `<Ok>`, and press Enter.
+
+## Auditing `sudo` and `/etc/sudoers.d/` {#sec-linux-sudo}
+
+Even if a user is removed from the `sudo` group, a hidden rule in `/etc/sudoers` or `/etc/sudoers.d/` can still grant them full passwordless root access.
+
+```bash
+# Always edit /etc/sudoers using visudo (prevents syntax lockouts)
+sudo visudo
+
+# Inspect EVERY file inside /etc/sudoers.d/ (requires root)
+sudo ls -la /etc/sudoers.d/
+sudo grep -rnE "NOPASSWD|!authenticate|ALL|timestamp_timeout|LD_PRELOAD" /etc/sudoers /etc/sudoers.d/
+
+# Check exact effective sudo rights for any specific user
+sudo -l -U username
+```
+
+Remove any rogue drop-in file in `/etc/sudoers.d/` (keep legitimate distro files such as `README` or `mintupdate` after inspecting their contents), delete any `NOPASSWD: ALL` or `!authenticate` entries, and ensure `Defaults use_pty` and `Defaults logfile="/var/log/sudo.log"` are enabled.
+
+## Disabling Guest Sessions & Auto-Login (Display Managers)
+
+A **Guest account** lets anyone walk up to the login screen without credentials.
+
+* **Linux Mint / LightDM:** Check `/etc/lightdm/lightdm.conf` **and** every file inside `/etc/lightdm/lightdm.conf.d/` and `/usr/share/lightdm/lightdm.conf.d/`:
+  ```text
+  [Seat:*]
+  allow-guest=false
+  greeter-hide-users=true
+  ```
+  Also remove any `autologin-user=` line.
+* **Ubuntu / Debian GNOME (GDM3):** Check `/etc/gdm3/custom.conf` and verify `AutomaticLoginEnable=false` (or commented out) and `TimedLoginEnable=false`.
+
+## Locking Root & Checking Non-Human Accounts
+
+```bash
+# Lock direct root password login (admins use sudo)
+sudo passwd -l root
+
+# Find any unauthorized UID 0 accounts besides root
+awk -F: '($3 == 0) {print $1}' /etc/passwd
+
+# Find accounts with empty password fields in /etc/shadow
+sudo awk -F: '($2 == "" ) {print $1}' /etc/shadow
+
+# Check system accounts (UID < 1000) that wrongly have an interactive login shell
+awk -F: '($3 < 1000 && $1 != "root" && $7 !~ /(nologin|false|sync)/) {print $1, $3, $7}' /etc/passwd
+```
+
+## Worked Competition Scenario
+
+**Scenario:** You run `sudo ls` on a Mint 21 image and notice it does not ask for your password. Meanwhile, checking `/etc/shadow` reveals two authorized users whose hashes start with `$1$` and a 13-character string with no `$` prefix.
+
+**Resolution:**
+1. Open a root shell (`sudo -i`), inspect `/etc/sudoers.d/` with `ls -la`, read each drop-in file, and delete the rogue file containing `ALL=(ALL) NOPASSWD: ALL`.
+2. Edit `/etc/pam.d/common-password`, replace `md5` with `yescrypt`, and save.
+3. Run `sudo passwd <user1>` and `sudo passwd <user2>` to regenerate their `/etc/shadow` entries as `$y$` (`yescrypt`) hashes, and verify with `sudo grep -E "^(user1|user2):" /etc/shadow`.
+
+## Quick-Reference Checklist
+
+- Set `PASS_MIN_DAYS`, `PASS_MAX_DAYS`, `PASS_WARN_AGE`, `UMASK 027`, and `DEFAULT_HOME no` in `/etc/login.defs`.
+- Remove `nullok` from `/etc/pam.d/common-auth`.
+- Enforce `pam_pwquality.so` (`minlen`, complexity) and `yescrypt` in `/etc/pam.d/common-password`, then upgrade legacy `$1$` / DES hashes in `/etc/shadow`.
+- Configure `pam_faillock` lockout via `/usr/share/pam-configs/` + `sudo pam-auth-update`.
+- Inspect `/etc/sudoers` and every file in `/etc/sudoers.d/` for `NOPASSWD` or unauthorized rules.
+- Disable Guest login (`allow-guest=false`) and auto-login in LightDM or GDM3.
+
+## Review Questions & Drills
+
+1. Why does replacing `md5` with `yescrypt` in `/etc/pam.d/common-password` fail to immediately fix weak hashes already stored in `/etc/shadow`?
+2. What does `DEFAULT_HOME no` in `/etc/login.defs` prevent?
+3. Why must `pam_pwquality.so` appear *above* `pam_unix.so` in `/etc/pam.d/common-password`?
+4. When creating `/usr/share/pam-configs/faillock` on Ubuntu/Debian, what formatting mistake prevents `pam-auth-update` from scoring or applying it properly?
+5. Which command reveals the exact `sudo` privileges held by a single user across both `/etc/sudoers` and `/etc/sudoers.d/`?

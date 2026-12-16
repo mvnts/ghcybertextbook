@@ -102,6 +102,7 @@ Red Team loves slowing Blue Team down with psychological and administrative trap
   * *Countermeasure:* On Linux, inspect raw kernel tables directly (`sudo iptables -L -n -v` and `sudo nft list ruleset`) because `ufw status` does **not** display raw `iptables`/`nftables` rules injected behind UFW's back!
 
 ---
+
 ### Shenanigan 4: Decoy Persistence vs. "Invisible" Windows Ghost Traps
 Experienced Red Teams deliberately plant a loud, obvious **decoy** (like an
 `HKCU\...\Run` entry named `Backdoor.exe`) so Blue Team deletes it, celebrates,

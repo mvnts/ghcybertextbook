@@ -1,0 +1,93 @@
+# How CyberPatriot Works & The Defender's Mindset {#sec-cp-overview}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Explain the structure, scoring mechanics, and tier progression of the AFA CyberPatriot competition.
+- Differentiate between the Network Security Challenge and the Cisco Networking Challenge.
+- Organize a 4-hour competition round using clear team roles and a repeatable workflow.
+- Apply ethical, defensive-only rules of engagement during every practice and official round.
+:::
+
+## The Competition Structure {#sec-comp-structure}
+
+The **AFA CyberPatriot National Youth Cyber Defense Competition** puts your team in the role of newly hired IT and cybersecurity professionals tasked with securing a simulated small-business network. Unlike Capture the Flag (CTF) events that focus on offensive exploitation, CyberPatriot is strictly **defensive**: your job is to find and fix misconfigurations, remove malware, harden operating systems, and configure network equipment without breaking the business services your company relies on.
+
+Every official competition round is divided into two scored components:
+
+| Component | Platform | What You Do |
+| :--- | :--- | :--- |
+| **Network Security Challenge** | VMware virtual machines (Windows, Windows Server, Ubuntu/Linux) | Audit and harden OS images, answer **Forensics Questions**, and keep **Critical Services** online. |
+| **Cisco Networking Challenge** | Cisco NetAcad quiz + Cisco Packet Tracer | Complete a timed networking exam and configure/troubleshoot a simulated network topology. |
+
+### Season Progression & Tiers
+
+Every Open Division and All Service Division team competes through a multi-round season:
+
+1. **Round 1 & Round 2 (Qualification):** Your combined scores from the first two rounds determine your division tier—**Platinum** (top tier), **Gold**, or **Silver**.
+2. **State Round:** Teams compete within their state and tier for state awards and advancement.
+3. **Semifinals:** Top Platinum teams advance to a high-complexity, multi-image round (often including Windows Server and advanced Linux server roles).
+4. **National Finals:** The top teams nationwide travel to compete in person, facing multi-day scenarios that include live network defense, Cisco hardware, and digital forensics challenges.
+
+::: {.callout-important title="National Finals Depth"}
+Advancing to Semifinals and National Finals requires more than clicking through a basic checklist. Top Platinum teams train to recognize *why* a vulnerability exists, diagnose unfamiliar services from documentation, and coordinate smoothly across all three specialties under a strict 4-hour clock.
+:::
+
+## How the Scoring Engine Works
+
+Each virtual machine runs a background **Scoring Engine** that checks your system every few minutes against a hidden list of scored vulnerabilities. Your live progress appears in the **Scoring Report** (an HTML file on the desktop).
+
+* **Gaining Points:** Points are awarded when you remediate a scored vulnerability (such as removing an unauthorized user, enabling a firewall, or patching vulnerable software) or save the exact correct answer to a **Forensics Question** file on the desktop.
+* **Losing Points (Penalties):** You lose points if you remove an authorized user, break a **Critical Service** listed in the **README**, or undo a required configuration.
+* **Score Silence:** Not every security improvement is scored, and not every penalty is immediately obvious. Always check the Scoring Report after major changes so you can spot and reverse a penalty right away.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never start deleting files, disabling services, or changing user accounts before reading the desktop **README** from top to bottom. Disabling a required web server, SSH service, or administrator account can cost more penalty points than the vulnerability fix was worth.
+:::
+
+## Competition Rules & Ethical Standards
+
+CyberPatriot enforces strict rules to keep the competition fair and mirror professional ethics:
+
+* **No External AI or Unapproved Help During Rounds:** Competitors may not use generative AI tools, external chat rooms, or outside individuals during an official competition window. Use this textbook and your team's own study materials to build real mastery *before* round day.
+* **Team-Created Checklists Only:** Teams may bring printed or digital notes and checklists they personally compiled, following the current season's official Rules Book.
+* **Defensive Scope:** Never attack the Scoring Engine, tamper with competition software, or attempt to bypass timers. Doing so results in immediate disqualification.
+
+## The 4-Hour Team Workflow
+
+A standard CyberPatriot round gives your team **4 consecutive hours** to secure all assigned images and complete the Cisco Challenge. Strong teams divide into three specialties—**Windows**, **Linux**, and **Cisco Networking**—with at least one teammate cross-trained as a backup on each specialty.
+
+1. **Minutes 0–15 (Triage & README):** Open every image, verify the Scoring Engine is running, and read each **README** carefully. List all authorized users, authorized admins, and critical services on a shared scratchpad.
+2. **Minutes 15–45 (Forensics First):** Solve the **Forensics Questions** *before* modifying the system. Cleaning up malware or deleting unauthorized user folders too early can destroy the exact evidence needed to answer a forensics question.
+3. **Minutes 45–180 (Systematic Hardening):** Work through your specialty's core categories—users and groups, password/lockout policies, updates, firewall, services, prohibited files, and application configs—checking the Scoring Report every 15–20 minutes.
+4. **Minutes 180–225 (Cross-Audit & Cisco Verification):** Have a second teammate review each image for missed basics while the Cisco specialist finishes and double-checks Packet Tracer and the NetAcad quiz.
+5. **Minutes 225–240 (Final Verification & Shutdown):** Confirm all critical services are running, check that no penalties appear on any Scoring Report, and shut down images cleanly before the 4-hour timer expires.
+
+::: {.callout-tip title="Competition Pro Tip"}
+Keep a running changelog (a simple notepad file on your host machine or paper sheet) of every major setting you change. If your score suddenly drops by 5 points, your changelog tells you immediately what to undo.
+:::
+
+## Worked Competition Scenario
+
+**Scenario:** Your team opens the Round 1 Windows 11 image. One teammate immediately opens `lusrmgr.msc` and deletes an unfamiliar account named `svc_backup`, then uninstalls an older version of Firefox. Ten minutes later, the Scoring Report shows **-5 Penalty: Critical Service Down** and **Forensics Question 2** asks for the hidden file inside `svc_backup`'s Documents folder.
+
+**What Went Wrong & How to Fix It:**
+1. The teammate skipped the **README**, which listed `svc_backup` as a required service account.
+2. They deleted user data before reading **Forensics Question 2**, destroying the evidence needed for points.
+3. **Recovery:** Immediately re-read the README, recreate or restore the required account permissions if possible, and establish a strict team rule: *README first, Forensics second, Hardening third.*
+
+## Quick-Reference Checklist
+
+- Confirm all VMs boot cleanly and the Scoring Engine displays your team's Unique ID.
+- Read every image's **README** and record authorized users, admins, and critical services.
+- Read and solve all **Forensics Questions** before deleting files or accounts.
+- Assign clear owners for Windows, Linux, and Cisco Networking.
+- Verify the Scoring Report every 15–20 minutes to catch penalties early.
+- Leave 15 minutes at the end to verify critical services and complete final submissions.
+
+## Review Questions & Drills
+
+1. Why should a team solve **Forensics Questions** before deleting unauthorized users or malware?
+2. What is the difference between an unauthorized user and a required service account, and where do you verify which is which?
+3. During a 4-hour round, your Linux score suddenly drops by 4 points after you edit `/etc/ssh/sshd_config`. What is your immediate next step?
+4. Name the two scored parts of the Cisco Networking Challenge.
+5. Why does CyberPatriot penalize teams for disabling a **Critical Service** even if disabling it would technically reduce the system's **Attack Surface**?

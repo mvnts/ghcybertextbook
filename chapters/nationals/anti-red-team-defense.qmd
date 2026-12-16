@@ -1,0 +1,185 @@
+# Anti-Red-Team Defense & Surviving Live Attacks {#sec-anti-red-team}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Execute a high-speed "First 15 Minutes" containment playbook against automated Red Team opening blitzes.
+- Diagnose and break persistent Red Team loops—including attackers automatically reverting passwords, killing services, or locking you out.
+- Use **default-deny egress filtering** to sever Red Team Command-and-Control (C2) channels without breaking scored services.
+- Hunt advanced Windows, Active Directory, and Linux (Debian/Ubuntu/AlmaLinux) persistence mechanisms designed to survive standard cleanups.
+- Balance live incident response with **Competition Injects** and critical service uptime.
+:::
+
+## How National Finals Red Teams Actually Operate {#sec-red-team-mindset}
+
+In the online rounds (Round 1 through Semifinals), your enemy is static misconfigurations. At the **National Finals Competition** (and collegiate live-defense events like CCDC), you face a live **Red Team** of professional penetration testers while simultaneously fixing vulnerabilities, maintaining critical services, and completing timed business **injects**.
+
+Understand three realities before the clock starts:
+
+1. **You Cannot Out-Type Opening Automation:** The moment the round starts, Red Team operators launch pre-staged scripts targeting known default credentials and initial vulnerabilities across every team's network simultaneously. Assume the Red Team already has a foothold inside your network within the first 60 seconds.
+2. **They Use Multi-Layered "Lifelines":** Experienced Red Teams rarely rely on a single backdoor. They plant loud, obvious shells (to waste your time) alongside quiet, low-privilege persistence mechanisms ("lifelines") whose sole job is to let them back in after you kick out their main tool.
+3. **Whack-a-Mole Always Loses:** Killing a suspicious process or changing a password *without* cutting off outbound C2 traffic and removing persistence guarantees the Red Team will be right back inside within two minutes.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never counter-attack Red Team IP addresses, tamper with competition infrastructure, or shut down scored services permanently to "stop the bleeding." Red Team operates under strict rules of engagement (no hypervisor destruction, no student contact), and Blue Team must remain 100% defensive while keeping scored services online.
+:::
+
+## The First 15 Minutes Playbook (Breaking the Opening Blitz) {#sec-first-15}
+
+Treat the opening 15 minutes as **containment first, deep hardening second**.
+
+| Phase | Target Window | Priority Actions |
+| :--- | :--- | :--- |
+| **1. Map & Snapshot** | Minutes 0–3 | Read the network topology and README. Identify every scored service, port, and IP. Back up clean config directories locally (`/etc` copy, web root copy, firewall export) so you can diff changes later. |
+| **2. Egress Lockdown** | Minutes 3–7 | Configure host and perimeter firewalls to **default-deny outbound (egress)** traffic, whitelisting *only* required ports (scoring engine, DNS, NTP, updates if permitted, and required web/DB responses). |
+| **3. Bulk Credential Reset & Session Purge** | Minutes 5–12 | Change **all** default passwords rapidly (OS admins, standard users, database `root`/SA accounts, web app panels, network devices) *and* immediately kick off active interactive sessions. |
+| **4. Persistence Sweep** | Minutes 10–25 | Audit SSH keys, PAM, cron/timers, systemd units, Scheduled Tasks, WMI subscriptions, startup folders, and web roots for webshells before the Red Team's backup lifelines trigger. |
+
+::: {.callout-important title="National Finals Depth"}
+**Default-deny egress filtering is the single highest-impact move against a live Red Team.** Inexperienced teams only block *inbound* connections. Most Red Team implants use **reverse shells** or periodic outbound beacons (over arbitrary TCP ports, HTTP/S, or DNS). Blocking unauthorized outbound connections instantly blinds implants you have not even found yet.
+:::
+
+### Implementing Safe Egress Filtering
+* **Linux (`ufw`):**
+  ```bash
+  # Allow only essential outbound traffic before denying default outgoing
+  sudo ufw allow out 53      # DNS
+  sudo ufw allow out 123/udp # NTP
+  sudo ufw allow out 80/tcp  # HTTP (remove if not needed after patching)
+  sudo ufw allow out 443/tcp # HTTPS (remove if not needed after patching)
+  sudo ufw default deny outgoing
+  sudo ufw default deny incoming
+  sudo ufw enable
+  ```
+* **AlmaLinux / RHEL (`firewalld`):** Use rich rules or direct `nftables` egress policies, and verify SELinux stays in **Enforcing** mode (`getenforce` $\rightarrow$ `sudo setenforce 1`).
+* **Windows (`Windows Defender Firewall`):** Set Outbound Connections to **Block** per profile (`Set-NetFirewallProfile -Profile Domain,Public,Private -DefaultOutboundAction Block`) *only after* verifying outbound allow rules exist for Active Directory (if domain-joined), DNS (`53`), and required scoring/web traffic.
+
+---
+
+## Anatomy of Classic Red Team Shenanigans (and How to Beat Them) {#sec-red-team-shenanigans}
+
+### Shenanigan 1: "The Password Keeps Changing Back!"
+One of the most infamous Red Team tricks is watching a Blue Team change an administrator password—only for the password to silently revert 30 seconds later, or for the Red Team to immediately log back in using the *brand-new* password you just typed.
+
+**Why It Happens:**
+* **A persistence loop is actively rewriting it:** A hidden cron job, `systemd` timer, Windows Scheduled Task, or WMI Event Subscription runs `echo "admin:RedTeam123!" | chpasswd` or `net user Administrator RedTeam123!` every minute.
+* **Your password change is being intercepted in real time:**
+  * *Linux:* A malicious `pam_exec.so` line or trojanized `pam_unix.so` inside `/etc/pam.d/` logs every new password passed to `passwd` and ships it to the Red Team (or accepts a hardcoded magic password!).
+  * *Windows:* A rogue **LSA Password Filter DLL** (registered under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa\Notification Packages`) captures plaintext passwords the exact millisecond you change them.
+* **An attacker is still logged in:** Changing a user's password does **not** terminate an already-open SSH, RDP, WinRM, or Meterpreter session. The attacker simply uses their live root/SYSTEM shell to change it right back.
+* **Active Directory self-healing abuse:** On Windows Server Domain Controllers, if the Red Team modified the **`AdminSDHolder`** object's ACL, Active Directory's built-in **SDProp** process automatically re-grants the Red Team full Domain Admin permissions every **60 minutes**—even after you remove them from Domain Admins.
+
+**How to Break the Loop:**
+1. **Cut off active sessions first:**
+   * *Linux:* Run `w` and `who` to find active terminals (`pts/0`, `pts/1`), then kill unauthorized sessions (`sudo pkill -KILL -t pts/1`) and kill stray `sshd` child processes you do not own.
+   * *Windows:* Run `quser` and `logoff <SessionID>`, check `Get-NetTCPConnection -State Established`, and terminate unauthorized remote processes in Task Manager / PowerShell (`Stop-Process -Id <PID> -Force`).
+2. **Audit credential-interception hooks BEFORE rotating passwords again:**
+   * *Linux:* Inspect `/etc/pam.d/` for `pam_exec`, `pam_permit`, or modified timestamps (`ls -lt /etc/pam.d/`), check `dpkg -V libpam-modules` (Debian/Ubuntu) or `rpm -Va pam` (AlmaLinux), and wipe unauthorized `/home/*/.ssh/authorized_keys` and `/root/.ssh/authorized_keys`.
+   * *Windows:* Check `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` (`Notification Packages` and `Security Packages`—default `Notification Packages` should typically only be `scecli` or `rassfm`).
+3. **Kill the repeating job:** Audit all crontabs, `systemd` timers, Windows Scheduled Tasks, and WMI subscriptions, *then* change passwords again.
+4. **On Active Directory:** Check `AdminSDHolder` permissions, reset the **DSRM** (Directory Services Restore Mode) password, and if a **Golden Ticket** is suspected, reset the **`krbtgt`** account password **twice** (waiting briefly between resets) to invalidate all forged Kerberos tickets.
+
+### Shenanigan 2: Service Sabotage & Fake "Healthy" Services
+Red Team scripts frequently stop scored services (Apache, Nginx, IIS, DNS, MySQL) on a timer, or replace your legitimate web page with a defaced page or reverse-proxy webshell.
+
+* **Countermeasure:**
+  1. Immediately back up clean web roots (`/var/www/html`, `C:\inetpub\wwwroot`) and database dumps into a root-only backup folder (`/root/.clean_backup/`) in the first 5 minutes.
+  2. Hunt for newly dropped webshells by searching for recently modified script files:
+     ```bash
+     # Find PHP/Python/JSP/ASP files modified in the last 60 minutes
+     sudo find /var/www -type f -mmin -60 -ls
+     # Search for classic webshell primitives inside web roots
+     sudo grep -rnE "eval\(|base64_decode|shell_exec|system\(|passthru|exec\(" /var/www/
+     ```
+  3. On Linux, check `systemctl list-units --state=failed` and inspect `ExecStartPre`/`ExecStop` overrides inside `/etc/systemd/system/*.service.d/`.
+
+### Shenanigan 3: Blue Team Lockout, Alias Traps & Immutable Files
+Red Team loves slowing Blue Team down with psychological and administrative traps:
+* **Poisoned Shell Aliases & `PROMPT_COMMAND`:** Red Team adds `alias sudo='echo Wrong password'` or `alias passwd='...'` or a reverse-shell `PROMPT_COMMAND` inside `/etc/bash.bashrc` or `~/.bashrc`.
+  * *Countermeasure:* Run `\unalias -a` and call binaries by full path (`/usr/bin/passwd`, `/usr/bin/ls`) when a terminal behaves strangely, and audit `/etc/profile`, `/etc/profile.d/`, `/etc/bash.bashrc`, and `~/.bashrc`.
+* **Immutable Files (`+i`):** Red Team marks a malicious cron job, webshell, or `/etc/ld.so.preload` immutable so even `root` gets `Operation not permitted`.
+  * *Countermeasure:* Run `sudo lsattr <file>` and strip it with `sudo chattr -i <file>` before deleting.
+* **Firewall Lockout Loops:** Red Team inserts an `iptables`/`nftables` drop rule blocking your scoring engine or management terminal, or locks your Windows desktop repeatedly via Scheduled Task.
+  * *Countermeasure:* On Linux, inspect raw kernel tables directly (`sudo iptables -L -n -v` and `sudo nft list ruleset`) because `ufw status` does **not** display raw `iptables`/`nftables` rules injected behind UFW's back!
+
+---
+
+## Rapid Red Team Persistence Hunting Reference {#sec-rt-hunting}
+
+### Linux Live-Hunt Commands (Ubuntu, Mint, Debian, and AlmaLinux)
+
+```bash
+# 1. Active sessions & established network connections (spot C2 callbacks)
+w; sudo ss -tupn state established
+
+# 2. Check ALL persistence timers, cron jobs, and user lingering
+systemctl list-timers --all
+sudo ls -la /etc/cron.d/ /var/spool/cron/crontabs/ /var/lib/systemd/linger/
+
+# 3. Check SSH keys & drop-in overrides
+sudo find /home /root -name "authorized_keys" -exec head -n 50 {} + 2>/dev/null
+sudo sshd -T | grep -iE "permitrootlogin|authorizedkeyscommand|allowusers"
+
+# 4. Check PAM & dynamic linker rootkits
+grep -rnE "pam_permit|pam_exec|pam_succeed_if" /etc/pam.d/
+cat /etc/ld.so.preload 2>/dev/null
+
+# 5. Verify tampered system binaries (Debian/Ubuntu/Mint vs. AlmaLinux/RHEL)
+sudo dpkg -V 2>/dev/null || sudo rpm -Va 2>/dev/null
+
+# 6. Check raw firewall tables hidden underneath UFW / firewalld
+sudo nft list ruleset
+sudo iptables -S
+```
+
+### Windows Live-Hunt PowerShell Commands
+
+```powershell
+# 1. Spot unauthorized outbound C2 connections and owning processes
+Get-NetTCPConnection -State Established | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, OwningProcess, @{N='Process';E={(Get-Process -Id $_.OwningProcess -EA SilentlyContinue).Name}} | Format-Table -AutoSize
+
+# 2. Hunt WMI Permanent Event Subscriptions (stealth persistence invisible in Task Scheduler)
+Get-CimInstance -Namespace root\subscription -ClassName __EventFilter
+Get-CimInstance -Namespace root\subscription -ClassName __EventConsumer
+Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding
+
+# 3. Hunt IFEO Sticky Keys / Debugger backdoors
+Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options" | ForEach-Object { Get-ItemProperty $_.PSPath } \vert{} Where-Object {$_.Debugger }
+
+# 4. Check LSA Password Filters & Security Support Providers (password thieves)
+Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" | Select-Object "Notification Packages", "Security Packages"
+
+# 5. Check non-Microsoft Scheduled Tasks & recently created Services
+Get-ScheduledTask | Where-Object { $_.TaskPath -notlike "\Microsoft\*" } | Select-Object TaskPath, TaskName, State
+Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045} -MaxEvents 20 | Format-List TimeCreated, Message
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+Always assign one teammate to own **Competition Injects** (business memos, firewall change requests, user additions, incident reports). Red Team attacks are designed to pull your entire 5-person team into panic mode so you miss easy inject deadlines. Keep calm, log every incident cleanly (who, what IP, what binary, how you fixed it), and turn Red Team sightings directly into high-scoring **Incident Response Reports** whenever injects ask for them.
+:::
+
+## Worked Competition Scenario
+
+**Scenario:** Thirty minutes into the National Finals Network Security Master Challenge, your Linux specialist resets the password for `admin` on the AlmaLinux web server. Two minutes later, `admin` stops working and your Apache website returns a defaced page. Running `ufw status` shows nothing unusual—wait, AlmaLinux uses `firewalld`, and `ss -tupn` shows an established outbound connection to `10.10.99.5:4444` owned by `/usr/bin/python3`.
+
+**Resolution:**
+1. **Sever C2 immediately:** Block outbound traffic to `10.10.99.5` (and set default-deny egress allowing only HTTP/HTTPS responses and DNS) via `nftables`/`firewalld`.
+2. **Trace the process before killing it:** Inspect `/proc/<PID>/cmdline` and `/proc/<PID>/exe` (plus parent PID `ps -ef | grep <PID>`) to identify the script path and parent launcher. You discover a `systemd` timer (`/etc/systemd/system/sys-sync.timer`) running `/var/tmp/.sync.py` every 60 seconds, which both spawns the reverse shell and resets `admin`'s password.
+3. **Eradicate cleanly:** Disable and remove both `sys-sync.timer` and `sys-sync.service`, check `lsattr /var/tmp/.sync.py` (remove `+i` if set), delete `.sync.py`, run `sudo systemctl daemon-reload`, kill the active Python process and stray SSH sessions (`w`), verify `/etc/pam.d/system-auth` and `/etc/pam.d/password-auth`, and reset `admin`'s password cleanly.
+4. **Restore availability:** Restore `/var/www/html` from your Minute-2 local backup and confirm the scoring engine shows the website green.
+
+## Quick-Reference Checklist
+
+- Capture clean config & web-root backups in Minutes 0–3.
+- Apply **default-deny egress** rules early to blind unknown Red Team beacons.
+- Kill active unauthorized sessions *and* inspect PAM / LSA hooks before rotating passwords.
+- Hunt beyond basics: WMI subscriptions, IFEO debuggers, `AdminSDHolder`, `systemd` timers, `ld.so.preload`, raw `nft`/`iptables`, and webshells.
+- Verify tampered binaries with `dpkg -V` (Debian/Ubuntu/Mint) or `rpm -Va` (AlmaLinux/RHEL).
+- Keep one dedicated teammate tracking **Injects** and logging Red Team IoCs for Incident Reports.
+
+## Review Questions & Drills
+
+1. Why does simply changing a compromised administrator password often fail to lock out a live Red Team, and what three steps must happen alongside the password reset?
+2. How does **default-deny egress filtering** disrupt Red Team persistence even before you have located every backdoor file on the host?
+3. On a Windows Server, which two Registry values under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` should you audit if the Red Team seems to know your new password immediately after you change it?
+4. Why might an attacker's persistence rule survive on Ubuntu even though `ufw status` looks completely clean?
+5. On an AlmaLinux National Finals image, what single `rpm` command detects whether a Red Team operator replaced a standard system binary like `/usr/bin/sudo` or `/usr/sbin/sshd`?

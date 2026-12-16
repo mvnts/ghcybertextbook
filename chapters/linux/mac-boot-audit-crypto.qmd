@@ -1,0 +1,276 @@
+# Enterprise Linux Hardening: MAC, Boot/Mounts, Auditd, and PKI {#sec-linux-enterprise-hardening}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Troubleshoot and enforce **SELinux** (AlmaLinux/Fedora) and **AppArmor**
+  (Ubuntu/Mint/Debian) without disabling Mandatory Access Control.
+- Harden **GRUB2**, single-user recovery modes, `/etc/fstab` mount options,
+  `/proc` visibility, core dumps, and unused kernel modules.
+- Deploy CIS/STIG **`auditd`** rulebooks, preserve persistent `journald`
+  storage, and correlate multi-log intrusion timelines.
+- Audit Linux **TLS/SSL** ciphers, private key permissions, and system CA
+  trust stores.
+:::
+
+## Mandatory Access Control: SELinux & AppArmor {#sec-linux-mac}
+
+Discretionary Access Control (`chmod`/`chown`) stops standard users, but if a
+web server or daemon gets compromised, **Mandatory Access Control (MAC)**
+confines that process so it cannot read `/etc/shadow` or write outside its
+designated directories. **Never disable MAC to fix a broken service—fix the
+policy instead.**
+
+### 1. SELinux Without Panic (AlmaLinux / Fedora)
+Verify SELinux is in **Enforcing** mode (`getenforce` and
+`/etc/selinux/config` $\rightarrow$ `SELINUX=enforcing`).
+
+When a critical service fails under SELinux, diagnose the exact denial:
+
+```bash
+# 1. Inspect recent SELinux AVC denials
+sudo ausearch -m avc -ts recent
+
+# 2. Fix wrong file labels on web roots or moved files (most common fix!)
+ls -Z /var/www/html
+sudo restorecon -Rv /var/www/html
+
+# 3. Allow a service to bind a non-standard port (e.g., SSH on 2222)
+sudo semanage port -l | grep ssh_port_t
+sudo semanage port -a -t ssh_port_t -p tcp 2222
+
+# 4. Audit and toggle SELinux booleans (never leave dangerous ones on)
+getsebool -a | grep -E "httpd|ftpd|samba"
+sudo setsebool -P httpd_can_network_connect off
+```
+
+### 2. AppArmor Management (Ubuntu / Mint / Debian)
+```bash
+# Check loaded profiles (enforcing vs. complain mode)
+sudo systemctl enable --now apparmor
+sudo aa-status
+
+# Switch complain-mode profiles into enforcing mode
+sudo aa-enforce /etc/apparmor.d/*
+
+# Check kernel logs if an AppArmor profile blocks a critical service
+sudo dmesg | grep -i apparmor | tail -n 20
+```
+
+---
+
+## Bootloader, Mount Options, Core Dumps & Kernel Modules {#sec-boot-mounts}
+
+### 1. GRUB2 & Single-User Mode Protection
+Check `/etc/default/grub` for sabotage flags injected into
+`GRUB_CMDLINE_LINUX`—remove any occurrence of `apparmor=0`, `selinux=0`,
+`enforcing=0`, `nokaslr`, `audit=0`, or `init=/bin/sh`.
+
+```bash
+# Lock GRUB config permissions (Debian/Ubuntu vs. AlmaLinux)
+sudo chown root:root /boot/grub/grub.cfg 2>/dev/null
+sudo chmod 600 /boot/grub/grub.cfg 2>/dev/null
+sudo chmod 600 /boot/grub2/grub.cfg 2>/dev/null
+
+# Mask Ctrl+Alt+Del instant reboot on physical/console servers
+sudo systemctl mask ctrl-alt-del.target
+
+# Generate a PBKDF2 GRUB superuser password hash (when required)
+grub-mkpasswd-pbkdf2   # AlmaLinux: grub2-mkpasswd-pbkdf2
+```
+
+Add the generated hash inside `/etc/grub.d/40_custom` (`set superusers="root"`
+and `password_pbkdf2 root <hash>`), then rebuild GRUB (`sudo update-grub` on
+Debian/Ubuntu or `sudo grub2-mkconfig -o /boot/grub2/grub.cfg` on AlmaLinux).
+
+### 2. Secure Filesystem Mounts (`/etc/fstab`)
+Hardening temporary filesystems prevents attackers from executing dropped
+binaries out of world-writable directories. Inspect live mounts with
+`findmnt -kn /tmp /var/tmp /dev/shm /proc`.
+
+| Mount Point | Recommended Options | Security Benefit |
+| :--- | :--- | :--- |
+| `/tmp` | `nodev,nosuid,noexec` | Blocks SUID escalation and script/binary execution from `/tmp`. |
+| `/var/tmp` | `nodev,nosuid,noexec` | Same protections for persistent temporary directory. |
+| `/dev/shm` | `nodev,nosuid,noexec` | Prevents in-memory payload execution via shared memory. |
+| `/proc` | `hidepid=2` *(test carefully)* | Hides other users' running processes and command lines in `ps`. |
+
+After updating `/etc/fstab`, test remounting cleanly with
+`sudo mount -o remount /dev/shm` before rebooting.
+
+### 3. Core Dumps, Kernel Module Blacklisting & Hardware Controls
+* **Disable Core Dumps:** Prevents crashed SUID programs from writing
+  passwords or keys to disk.
+  * In `/etc/security/limits.conf`: add `* hard core 0`.
+  * In `/etc/systemd/coredump.conf`: set `Storage=none` and
+    `ProcessSizeMax=0`.
+  * In `/etc/sysctl.d/99-hardening.conf`: set `fs.suid_dumpable = 0`.
+* **Blacklist Unused Filesystems & Rare Protocols:** Create
+  `/etc/modprobe.d/hardening.conf`:
+  ```text
+  install cramfs /bin/false
+  install freevxfs /bin/false
+  install jffs2 /bin/false
+  install hfs /bin/false
+  install hfsplus /bin/false
+  install udf /bin/false
+  install dccp /bin/false
+  install sctp /bin/false
+  install rds /bin/false
+  install tipc /bin/false
+  ```
+* **USB & Compiler Controls:** On locked-down servers where USB mass storage
+  is forbidden, add `install usb-storage /bin/false` (or configure
+  `usbguard`). Only restrict compiler permissions (`chmod 750 /usr/bin/gcc`)
+  if the README does not require local development.
+
+---
+
+## Centralized Logging, `auditd` Rulesets & Timeline Forensics {#sec-auditd-logging}
+
+### 1. Deploying a CIS/STIG `auditd` Rulebook
+Install and enable `auditd` (`sudo apt install -y auditd audispd-plugins` on
+Debian/Ubuntu; pre-installed on AlmaLinux), then create
+`/etc/audit/rules.d/99-cyberpatriot.rules`:
+
+```text
+# Watch identity, group, and authentication files for writes/attribute changes
+-w /etc/passwd -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/security/opasswd -p wa -k identity
+
+# Watch privilege escalation and persistence paths
+-w /etc/sudoers -p wa -k scope
+-w /etc/sudoers.d/ -p wa -k scope
+-w /etc/ssh/sshd_config -p wa -k sshd_cfg
+-w /etc/cron.d/ -p wa -k cron_watch
+-w /etc/crontab -p wa -k cron_watch
+
+# Log all commands executed with root effective UID (64-bit)
+-a always,exit -F arch=b64 -S execve -F euid=0 -k root_exec
+
+# Lock rules until reboot (ONLY add -e 2 after testing all rules!)
+# -e 2
+```
+
+Load and verify the rules:
+
+```bash
+sudo augenrules --load
+sudo auditctl -l
+```
+
+### 2. Persistent `journald` & Log Permissions
+* In `/etc/systemd/journald.conf`, set `Storage=persistent`, `Compress=yes`,
+  and `ForwardToSyslog=yes` (if `rsyslog` is used), then restart
+  `systemd-journald`.
+* Ensure `/var/log/` files are never world-writable or world-readable for
+  sensitive logs (`sudo find /var/log -type f -perm /o+rwx -ls` and inspect
+  `/etc/logrotate.conf` for rogue `postrotate` backdoor commands!).
+
+### 3. Correlating Multi-Log Timelines
+When investigating an intrusion or multi-part Forensics Question, correlate
+timestamps across four logs simultaneously:
+1. **Authentication:** `/var/log/auth.log`, `/var/log/secure`, or
+   `journalctl -u ssh -u sshd`.
+2. **Binary Login Records:** `last -ai` (`/var/log/wtmp`) and `lastb -ai`
+   (`/var/log/btmp`).
+3. **Web / App Access:** `/var/log/apache2/access.log` or
+   `/var/log/nginx/access.log` (spot SQLi, directory traversal, or webshell
+   POST requests right before a root shell opened).
+4. **Kernel Audit Events:** `sudo ausearch -k scope -i` and
+   `sudo aureport --summary`.
+
+---
+
+## Linux Cryptography, PKI & TLS Hardening {#sec-linux-pki}
+
+### 1. Enforcing Modern TLS & Locking Private Keys
+Across Apache2, Nginx, VSFTPD, Postfix, and Dovecot, disable deprecated
+protocols (**SSLv2, SSLv3, TLSv1.0, TLSv1.1**) and allow only **TLSv1.2**
+and **TLSv1.3**.
+
+```bash
+# Audit private key permissions (must NEVER be world- or group-readable!)
+sudo ls -la /etc/ssl/private/ /etc/ssh/ssh_host_*_key
+
+# Lock down exposed private keys
+sudo chmod 600 /etc/ssh/ssh_host_*_key
+sudo chown root:ssl-cert /etc/ssl/private && sudo chmod 710 /etc/ssl/private
+
+# Test a local service's live TLS version and certificate chain
+openssl s_client -connect 127.0.0.1:443 -tls1_2 </dev/null 2>/dev/null | \
+  grep -E "Protocol|Cipher|subject=|issuer="
+
+# Generate a self-signed TLS certificate for a local critical service
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/server.key \
+  -out /etc/ssl/certs/server.crt \
+  -subj "/CN=localhost"
+sudo chmod 600 /etc/ssl/private/server.key
+```
+
+### 2. Auditing System Certificate Trust Stores
+In advanced Semifinals or Finals images, an attacker may install a rogue
+Root CA certificate so their man-in-the-middle proxy looks "trusted" to `curl`
+and browsers.
+
+```bash
+# Debian / Ubuntu / Mint: inspect custom trusted CAs
+ls -la /usr/local/share/ca-certificates/
+# Remove any rogue .crt file, then rebuild the trust store:
+sudo update-ca-certificates --fresh
+
+# AlmaLinux / Fedora: inspect custom trusted CAs
+ls -la /etc/pki/ca-trust/source/anchors/
+# Remove any rogue cert, then rebuild:
+sudo update-ca-trust extract
+```
+
+## Worked Competition Scenario
+
+**Scenario:** On a Semifinals AlmaLinux web server, you copy updated HTML
+files from `/tmp` into `/var/www/html`, and Apache (`httpd`) immediately
+starts returning `403 Forbidden` even though file permissions are `644`.
+Meanwhile, `/etc/default/grub` contains `audit=0`, and a rogue certificate
+named `internal-proxy.crt` sits inside `/etc/pki/ca-trust/source/anchors/`.
+
+**Resolution:**
+1. Confirm the cause with `sudo ausearch -m avc -ts recent`—moving files from
+   `/tmp` carried the `user_tmp_t` SELinux label instead of
+   `httpd_sys_content_t`. Restore labels with `sudo restorecon -Rv /var/www/html`
+   and verify the website returns `200 OK` with SELinux still `Enforcing`.
+2. Remove `audit=0` from `/etc/default/grub`, regenerate GRUB
+   (`sudo grub2-mkconfig -o /boot/grub2/grub.cfg`), and load your `auditd`
+   rules with `sudo augenrules --load`.
+3. Inspect and remove `internal-proxy.crt` from
+   `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust extract`.
+
+## Quick-Reference Checklist
+
+- Keep **SELinux** `Enforcing` (`restorecon`, `semanage port`) and
+  **AppArmor** enforcing (`aa-enforce`).
+- Scrub sabotage flags (`selinux=0`, `apparmor=0`, `nokaslr`, `audit=0`)
+  from `/etc/default/grub` and lock `grub.cfg` to `600`.
+- Enforce `nodev,nosuid,noexec` on `/tmp`, `/var/tmp`, and `/dev/shm`;
+  disable core dumps and blacklist unused kernel modules.
+- Load `auditd` rules watching `/etc/shadow`, `/etc/sudoers*`, and `execve`,
+  and enable persistent `journald` storage.
+- Enforce TLS 1.2/1.3, lock private keys to `600`, and audit custom CA trust
+  stores (`/usr/local/share/ca-certificates/` or `anchors/`).
+
+## Review Questions & Drills
+
+1. Why can moving a file from `/tmp` into `/var/www/html` on AlmaLinux cause
+   Apache to return `403 Forbidden` even when `chmod 644` is set, and what
+   single command fixes it?
+2. What does placing `-e 2` at the end of an `auditd` rule file do, and why
+   should you only enable it *after* confirming your rules load cleanly?
+3. Why is adding `noexec` and `nosuid` to `/dev/shm` and `/tmp` in
+   `/etc/fstab` an effective defense-in-depth control?
+4. Where do custom trusted Root CA certificates live on Ubuntu/Debian versus
+   AlmaLinux/Fedora, and which command rebuilds the trust store after you
+   delete a rogue certificate?
+5. Why should you inspect `/etc/logrotate.conf` and `/etc/logrotate.d/` when
+   hunting Semifinals persistence?

@@ -1,0 +1,282 @@
+# RHEL-Family Linux (AlmaLinux, Fedora & Rocky) and Advanced Firewalls {#sec-rhel-firewalls}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Translate Debian/Ubuntu/Mint administration workflows directly to
+  RHEL-family distributions (**AlmaLinux**, **Fedora**, and **Rocky Linux**).
+- Manage packages, integrity checks, `authselect` PAM profiles, and automatic
+  updates on RHEL-family competition images.
+- Configure stateful host firewalls using **`firewalld`**, raw
+  **`nftables`**, and **`iptables`** without dropping critical services.
+- Deploy and audit **Fail2ban** jails to mitigate brute-force attacks.
+:::
+
+## Debian-Family vs. RHEL-Family Translation Guide {#sec-rhel-translation}
+
+Upper-round practice VMs and the **National Finals Competition** frequently
+introduce **AlmaLinux** or **Fedora** alongside Ubuntu and Debian. Knowing
+the exact command and path equivalents prevents you from stalling during the
+first 15 minutes of a round.
+
+| Administration Task | Ubuntu / Mint / Debian | AlmaLinux / Fedora / Rocky |
+| :--- | :--- | :--- |
+| **Package Manager** | `apt` / `dpkg` | `dnf` / `rpm` |
+| **Verify Tampered Binaries** | `sudo dpkg -V` | `sudo rpm -Va` |
+| **Primary Admin Group** | `sudo` | `wheel` |
+| **SSH Service Name** | `ssh` | `sshd` |
+| **Apache Service & Config** | `apache2` (`/etc/apache2/`) | `httpd` (`/etc/httpd/`) |
+| **PAM Config Files** | `/etc/pam.d/common-*` | `/etc/pam.d/system-auth` & `password-auth` (via `authselect`) |
+| **Default Firewall** | `ufw` | `firewalld` (backed by `nftables`) |
+| **Mandatory Access Control** | `AppArmor` | `SELinux` |
+| **Auth / Security Logs** | `/var/log/auth.log` | `/var/log/secure` (plus `journalctl`) |
+
+## Core RHEL-Family Hardening Workflows {#sec-rhel-core}
+
+### 1. Package Patching, Automatic Updates & Integrity (`dnf` / `rpm`)
+```bash
+# Check available security patches and update targeted packages
+sudo dnf check-update --security
+sudo dnf upgrade --security -y
+
+# Enable automatic security updates via dnf-automatic
+sudo dnf install -y dnf-automatic
+# Edit /etc/dnf/automatic.conf: set upgrade_type = security & apply_updates = yes
+sudo systemctl enable --now dnf-automatic.timer
+
+# Audit installed packages and hunt trojanized binaries
+rpm -qa | sort
+sudo rpm -Va | grep -E '^..5|^.M'
+
+# Purge prohibited software cleanly
+sudo dnf remove -y wireshark nmap-ncat aircrack-ng
+sudo dnf autoremove -y
+```
+
+### 2. Users, `wheel` Group, and `authselect` PAM Hardening
+On AlmaLinux and Fedora, **never** hand-edit `/etc/pam.d/system-auth` or
+`password-auth` directly—`authselect` overwrites manual edits on package
+updates. Use `authselect` and dedicated `/etc/security/` config files instead:
+
+```bash
+# Verify authorized administrators in the wheel group
+getent group wheel
+sudo gpasswd -d badadmin wheel
+
+# Inspect active authselect profile and enable faillock + password history
+authselect current
+sudo authselect select sssd with-faillock with-pwhistory --force
+```
+
+Then enforce password complexity and lockout thresholds in their dedicated
+configuration files:
+
+* **`/etc/security/pwquality.conf`:**
+  ```text
+  minlen = 12
+  dcredit = -1
+  ucredit = -1
+  lcredit = -1
+  ocredit = -1
+  difok = 3
+  enforce_for_root
+  ```
+* **`/etc/security/faillock.conf`:**
+  ```text
+  deny = 5
+  fail_interval = 900
+  unlock_time = 900
+  even_deny_root
+  ```
+* **`/etc/security/pwhistory.conf`:** Set `remember = 5` and
+  `enforce_for_root`.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Verify `/etc/pam.d/system-auth` and `/etc/pam.d/password-auth` do not contain
+`nullok` after running `authselect`. Always keep a backup root terminal open
+(`sudo -i`) when modifying `authselect` profiles so a bad option never locks
+you out.
+:::
+
+---
+
+## Advanced Linux Firewalls: `firewalld`, `nftables`, and `iptables` {#sec-adv-firewalls}
+
+While `ufw` covers basic inbound blocking in early rounds, Semifinals and
+National Finals require mastering **`firewalld`**, raw **`nftables`**, and
+**`iptables`** for stateful filtering, rate-limiting, and egress control.
+
+### 1. Managing `firewalld` (AlmaLinux / Fedora)
+`firewalld` organizes interfaces into **zones** (`drop`, `block`, `public`,
+`internal`). Rules added without `--permanent` vanish on reboot; rules
+added *with* `--permanent` do not take effect until `--reload`.
+
+```bash
+# Enable firewalld and inspect active zones, interfaces, and open ports
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --list-all
+
+# Remove unauthorized services/ports and allow ONLY README critical services
+sudo firewall-cmd --permanent --remove-service=cockpit
+sudo firewall-cmd --permanent --remove-service=dhcpv6-client
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+
+# Block a specific malicious Red Team IP using a Rich Rule
+sudo firewall-cmd --permanent --add-rich-rule=\
+  'rule family="ipv4" source address="10.10.99.5" drop'
+
+# Apply permanent changes immediately and verify
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all
+```
+
+### 2. Raw `nftables` (Modern Linux Kernel Ground Truth)
+Modern Debian 12, Ubuntu 22/24, and AlmaLinux all run `nftables` underneath.
+Always inspect `sudo nft list ruleset` to ensure no hidden rules exist
+outside `ufw` or `firewalld`.
+
+A clean, stateful standalone `/etc/nftables.conf` policy (inbound allowlist
+plus default-deny egress for high-security servers):
+
+```text
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    tcp dport { 22, 80, 443 } ct state new accept
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+  }
+
+  chain output {
+    type filter hook output priority 0; policy drop;
+    oif "lo" accept
+    ct state established,related accept
+    udp dport { 53, 123 } accept
+    tcp dport { 53, 80, 443 } accept
+  }
+}
+```
+
+```bash
+# Validate syntax BEFORE loading, then enable at boot
+sudo nft -c -f /etc/nftables.conf
+sudo nft -f /etc/nftables.conf
+sudo systemctl enable --now nftables
+```
+
+### 3. Legacy `iptables` & SSH Brute-Force Rate-Limiting
+On older images or custom scripts using `iptables`, verify rules with
+`sudo iptables -L -n -v --line-numbers` and persist them via
+`iptables-persistent`:
+
+```bash
+# Allow loopback and established traffic first (never lock yourself out)
+sudo iptables -A INPUT -i lo -j ACCEPT
+sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Rate-limit new SSH connections (max 4 attempts per 60 sec per IP)
+sudo iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW \
+  -m recent --set --name SSH
+sudo iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW \
+  -m recent --update --seconds 60 --hitcount 4 --name SSH -j DROP
+sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT
+
+# Set default deny policies and save rules (Debian/Ubuntu)
+sudo iptables -P INPUT DROP
+sudo iptables -P FORWARD DROP
+sudo netfilter-persistent save
+```
+
+::: {.callout-important title="National Finals Depth"}
+Never run `ufw`, `firewalld`, and standalone `nftables.service` at the same
+time—they overwrite each other's kernel hooks. Pick the single native
+firewall manager for your distro (`ufw` on Ubuntu/Mint/Debian, `firewalld`
+on AlmaLinux/Fedora, or pure `nftables`) and verify the final live table
+with `sudo nft list ruleset`.
+:::
+
+## Intrusion Prevention with Fail2ban {#sec-fail2ban}
+
+**Fail2ban** monitors authentication logs (`/var/log/auth.log`,
+`/var/log/secure`, or `systemd` journal) and automatically bans IPs that
+trigger repeated login failures. Never edit `/etc/fail2ban/jail.conf`
+directly—create `/etc/fail2ban/jail.local` so package upgrades preserve your
+settings:
+
+```text
+# /etc/fail2ban/jail.local
+[DEFAULT]
+bantime  = 15m
+findtime = 10m
+maxretry = 5
+backend  = systemd
+
+[sshd]
+enabled = true
+```
+
+```bash
+sudo systemctl enable --now fail2ban
+sudo fail2ban-client status sshd
+# Unban a mistakenly locked IP if needed:
+sudo fail2ban-client set sshd unbanip 192.168.1.50
+```
+
+## Worked Competition Scenario
+
+**Scenario:** You open an AlmaLinux 9 image requiring `httpd` and `sshd` as
+critical services. Checking `getent group sudo` returns nothing, `ufw` is not
+installed, and `firewall-cmd --list-all` shows `cockpit`, `ftp`, and
+`port 8080/tcp` open in the `public` zone.
+
+**Resolution:**
+1. Check `getent group wheel` (not `sudo`) to audit administrators, and
+   inspect `/var/log/secure` and `journalctl -u sshd` for auth forensics.
+2. Remove the unauthorized firewall openings and allow only required services:
+   ```bash
+   sudo firewall-cmd --permanent --remove-service=cockpit
+   sudo firewall-cmd --permanent --remove-service=ftp
+   sudo firewall-cmd --permanent --remove-port=8080/tcp
+   sudo firewall-cmd --permanent --add-service=ssh
+   sudo firewall-cmd --permanent --add-service=http
+   sudo firewall-cmd --reload
+   ```
+3. Run `sudo authselect select sssd with-faillock with-pwhistory --force`,
+   configure `/etc/security/pwquality.conf` and `faillock.conf`, and verify
+   binary integrity with `sudo rpm -Va | grep -E '^..5|^.M'`.
+
+## Quick-Reference Checklist
+
+- On AlmaLinux/Fedora, audit `wheel` (not `sudo`), `httpd` (not `apache2`),
+  `sshd` (not `ssh`), and `/var/log/secure`.
+- Manage RHEL-family PAM with `authselect` + `/etc/security/pwquality.conf`
+  and `faillock.conf`.
+- Enable `dnf-automatic.timer` for automated security updates on RHEL-family
+  hosts.
+- Use `firewall-cmd --permanent` followed by `--reload`, and verify raw
+  kernel rules with `sudo nft list ruleset`.
+- Configure Fail2ban inside `/etc/fail2ban/jail.local` (never `jail.conf`).
+
+## Review Questions & Drills
+
+1. On AlmaLinux 9, which group grants default `sudo` administrator access,
+   and which file stores SSH authentication logs if `rsyslog` is active?
+2. Why should you configure PAM lockout and complexity on AlmaLinux via
+   `authselect` and `/etc/security/*.conf` instead of manually editing
+   `/etc/pam.d/system-auth`?
+3. You run `sudo firewall-cmd --permanent --remove-service=ftp` on Fedora,
+   but port 21 is still reachable immediately afterward. What command did you
+   forget?
+4. Why is running `ufw` and `nftables.service` simultaneously dangerous?
+5. What single `nft` flag tests `/etc/nftables.conf` for syntax errors before
+   flushing your live ruleset?

@@ -1,0 +1,239 @@
+# Securing Critical Linux Services & Master Vulnerability Reference {#sec-linux-services-ref}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Harden required competition services—OpenSSH, VSFTPD, Apache2, Nginx, Samba, MySQL/MariaDB, and web browsers—without causing service-down penalties.
+- Rapidly remediate every common CyberPatriot Linux vulnerability using either Terminal or GUI workflows.
+- Detect and eliminate super-niche Semifinals and National Finals traps including drop-in overrides, `ld.so.preload` rootkits, POSIX capabilities, extended ACLs, systemd timers, and kernel/GRUB misconfigurations.
+:::
+
+## Hardening Critical Linux Services {#sec-critical-services}
+
+When the README lists a service as **Critical**, never stop or uninstall it—harden its configuration, validate syntax, and restart the daemon cleanly.
+
+### OpenSSH (`sshd`)
+Edit `/etc/ssh/sshd_config` **and inspect `/etc/ssh/sshd_config.d/*.conf`** (OpenSSH uses *first-match-wins*, meaning a rogue drop-in file overrides `/etc/ssh/sshd_config`!):
+
+```text
+PermitRootLogin no
+PermitEmptyPasswords no
+StrictModes yes
+MaxAuthTries 3
+LoginGraceTime 60
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
+IgnoreRhosts yes
+HostbasedAuthentication no
+UsePAM yes
+ClientAliveInterval 300
+ClientAliveCountMax 2
+```
+
+Always validate syntax and check the **effective** running configuration before restarting:
+
+```bash
+sudo sshd -t
+sudo sshd -T | grep -iE "permitrootlogin|permitemptypasswords|strictmodes|x11forwarding"
+sudo systemctl restart ssh
+```
+
+### VSFTPD (FTP Server)
+Edit `/etc/vsftpd.conf` and secure the FTP root directory permissions (e.g., `/srv/ftp` or `/var/ftp` should be owned by `root:root` and **not** world-writable):
+
+```text
+anonymous_enable=NO
+anon_upload_enable=NO
+anon_mkdir_write_enable=NO
+local_enable=YES
+chroot_local_user=YES
+local_umask=022
+xferlog_enable=YES
+# Enable SSL/TLS when required or supported
+ssl_enable=YES
+force_local_logins_ssl=YES
+force_local_data_ssl=YES
+ssl_tlsv1=YES
+ssl_sslv2=NO
+ssl_sslv3=NO
+```
+
+```bash
+sudo chown root:root /srv/ftp && sudo chmod 755 /srv/ftp
+sudo systemctl restart vsftpd
+```
+
+### Apache2, Nginx, and PHP
+* **Apache2 (`/etc/apache2/conf-available/security.conf` & site/hardening configs):**
+  ```text
+  ServerTokens Prod
+  ServerSignature Off
+  TraceEnable Off
+  ```
+  Inside `<Directory /var/www/>` (check `/etc/apache2/apache2.conf` and `/etc/apache2/conf-available/*.conf`):
+  ```text
+  Options -Indexes +SymLinksIfOwnerMatch
+  AllowOverride None
+  ```
+  Remove any conflicting `Options Indexes FollowSymLinks` line, test with `sudo apache2ctl configtest`, and run `sudo systemctl restart apache2`.
+* **Nginx (`/etc/nginx/nginx.conf` & `/etc/nginx/sites-enabled/*`):** Set `server_tokens off;`, ensure `autoindex off;`, and restrict `ssl_protocols TLSv1.2 TLSv1.3;`. Test with `sudo nginx -t`.
+* **PHP (`php.ini`):** Set `expose_php = Off`, `display_errors = Off`, `allow_url_fopen = Off`, `allow_url_include = Off`, and restrict `disable_functions = exec,passthru,shell_exec,system,proc_open,popen`.
+
+### Samba & MySQL / MariaDB
+* **Samba (`/etc/samba/smb.conf`):** Set `guest ok = no`, `map to guest = never`, `usershare allow guests = no`, `server min protocol = SMB2`, `smb encrypt = required`, `restrict anonymous = 2`, `follow symlinks = no`, and `wide links = no`. Validate with `testparm`.
+* **MySQL / MariaDB (`/etc/mysql/mariadb.conf.d/50-server.cnf` or `mysqld.cnf`):** Bind locally (`bind-address = 127.0.0.1`) unless remote DB access is required, set `local-infile = 0`, `symbolic-links = 0`, and run `sudo mysql_secure_installation` to remove anonymous users, drop the `test` database, and disable remote `root` login.
+
+### Browser Hardening (Firefox / Chromium)
+In **Firefox**, open `Settings > Privacy & Security` $\rightarrow$ scroll to **Deceptive Content and Dangerous Software Protection** and enable **Block dangerous and deceptive content** plus all sub-checks (*Block dangerous downloads*, *Warn you about unwanted and uncommon software*). Enable pop-up blocking and HTTPS-Only mode where appropriate.
+
+---
+
+## Common and Niche Vulnerabilities {#sec-linux-common-niche}
+
+### Quick Reference: Common Linux Vulnerabilities (Terminal & UI Fixes)
+
+Use this table as your rapid-execution checklist across Ubuntu 22/24, Linux Mint 21/22, and Debian 11/12.
+
+| Vulnerability | Terminal Fix | UI Fix (Ubuntu / Mint / Debian) |
+| :--- | :--- | :--- |
+| **Unauthorized user account** | `sudo userdel -r <user>` | `Settings > Users` (or Mint `Users and Groups`) $\rightarrow$ Remove User + **Delete Files** |
+| **Unauthorized administrator** | `sudo gpasswd -d <user> sudo` | `Settings > Users` $\rightarrow$ toggle **Administrator** off *(always verify with `getent group sudo` on Mint)* |
+| **Missing authorized user** | `sudo adduser <user>` (add `-aG sudo` if admin) | `Settings > Users` $\rightarrow$ **Add User...** |
+| **Force password change at next login** | `sudo chage -d 0 <user>` (or `passwd -e <user>`) | `Users` $\rightarrow$ Password $\rightarrow$ *Allow user to change password on next login* |
+| **Weak / insecure user password** | `sudo passwd <user>` | `Settings > Users` $\rightarrow$ select user $\rightarrow$ **Password** $\rightarrow$ Set new strong password |
+| **User missing from required group** | `sudo adduser <user> <group>` | Mint `Users and Groups` $\rightarrow$ **Manage Groups** $\rightarrow$ Properties $\rightarrow$ check user |
+| **Guest account enabled** | Set `allow-guest=false` under `[Seat:*]` in `/etc/lightdm/lightdm.conf` | Mint: `Login Window > Users` $\rightarrow$ toggle **Allow guest sessions** off |
+| **Min / Max password age unset** | In `/etc/login.defs`: `PASS_MIN_DAYS 7`, `PASS_MAX_DAYS 90`, `PASS_WARN_AGE 14` | CLI only (`sudo nano /etc/login.defs` or `sudo xed /etc/login.defs`) |
+| **Login allowed without home dir** | In `/etc/login.defs`: set `DEFAULT_HOME no` | CLI only |
+| **Min password length unset** | `sudo apt install libpam-pwquality`; add `minlen=10` to `pam_pwquality.so` in `/etc/pam.d/common-password` | CLI only |
+| **Null passwords authenticate** | Delete `nullok` from `pam_unix.so` line in `/etc/pam.d/common-auth` | CLI only |
+| **Weak PAM hash (`md5`) & legacy hashes** | Replace `md5` with `yescrypt` in `/etc/pam.d/common-password`; reset users with `$1$` or DES hashes in `/etc/shadow` via `sudo passwd <user>` | CLI only |
+| **No account lockout policy** | Create `/usr/share/pam-configs/faillock` & `faillock_notify` (4-space indent), tune `/etc/security/faillock.conf`, run `sudo pam-auth-update` | TUI menu via `sudo pam-auth-update` (enable both faillock entries) |
+| **Insecure `/etc/sudoers.d/` drop-in** | `sudo ls -la /etc/sudoers.d/`; remove rogue `NOPASSWD` file with `sudo rm` | CLI only |
+| **World-readable `/etc/shadow` or `gshadow`** | `sudo chmod 640 /etc/shadow /etc/gshadow` | CLI only |
+| **UFW firewall disabled** | `sudo apt install -y ufw` (if Debian) then `sudo ufw enable` | Install/open `gufw` (`Firewall Configuration`) $\rightarrow$ toggle **Status** ON |
+| **Daily / automatic updates disabled** | `sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades` | Ubuntu/Debian: `Software & Updates > Updates` $\rightarrow$ **Daily** + check **Security updates**; Mint: `Update Manager > Preferences > Automation` |
+| **Outdated OS / scored apps** | `sudo apt update && sudo apt upgrade` (keep local config on prompts!) | Open **Software Updater** (Ubuntu) or **Update Manager** (Mint) $\rightarrow$ Install selected apps (`firefox`, `chromium`, `thunderbird`, `openssh`, `sudo`, `systemd`, `vsftpd`) |
+| **Missing required software (e.g., X2Go)** | `sudo apt install -y x2goserver` | Software Center / Mint Software Manager $\rightarrow$ Install |
+| **Unauthorized services (`nginx`, `apache2`, `vsftpd`, `ssh`, `samba`)** | `sudo systemctl disable --now <svc> && sudo apt purge -y <pkg> && sudo apt autoremove -y` | CLI strongly recommended (`systemctl list-units --type=service --state=running`) |
+| **Prohibited software (games, hacking tools, P2P, miners)** | `sudo apt purge -y <pkg> && sudo apt autoremove --purge -y` (`aisleriot`, `endless-sky`, `gnome-chess`, `freeciv`, `zangband`, `ophcrack`, `wireshark`, `john`, `aircrack-ng`, `ettercap`, `transmission-gtk`, `amule`, `hexchat`, `warpinator`, `rhythmbox`, `xmrig`) | Application Menu / Software Manager $\rightarrow$ Uninstall *(still run `sudo apt autoremove` in CLI!)* |
+| **Prohibited media / dangerous files** | `sudo find /home -iname "*.mp3"` $\rightarrow$ `sudo rm -rf <path>` | File Manager $\rightarrow$ press **`Ctrl+H`** to show hidden folders $\rightarrow$ Move to Trash $\rightarrow$ **Empty Trash** |
+| **Netcat backdoor + cron persistence** | `sudo ss -tlnp`; delete line in `/etc/crontab` and `crontab -e`; `sudo pkill -f ncat`; delete binary / purge package | CLI only |
+| **Malicious `systemd` service** | `systemctl cat <unit>`; `sudo systemctl disable --now <unit>`; `sudo rm <ExecStart script> <unit file> && sudo systemctl daemon-reload` | CLI only |
+| **Hidden rootkit script in user dir** | `ls -la ~/ ~/Downloads`; `sudo rm -rf <folder>` | File Manager $\rightarrow$ `Ctrl+H` $\rightarrow$ Delete + Empty Trash |
+| **IPv4 / IPv6 `sysctl` network flaws** | In `/etc/sysctl.conf`: `tcp_syncookies=1`, `ip_forward=0`, `ipv6.conf.all.forwarding=0`, `rp_filter=1` (`all` & `default`), `accept_source_route=0` (`ipv4` & `ipv6`), `accept_redirects=0` (`ipv4` & `ipv6`) $\rightarrow$ `sudo sysctl --system` | CLI only |
+| **SSH root login / empty pass / strict mode** | In `/etc/ssh/sshd_config`: `PermitRootLogin no`, `PermitEmptyPasswords no`, `StrictModes yes` $\rightarrow$ `sudo systemctl restart ssh` | CLI only |
+| **VSFTPD anonymous access / no SSL / bad perms** | In `/etc/vsftpd.conf`: `anonymous_enable=NO`, `anon_upload_enable=NO`, `anon_mkdir_write_enable=NO`, `ssl_enable=YES`; `sudo chmod 755 /srv/ftp` $\rightarrow$ `sudo systemctl restart vsftpd` | CLI only |
+| **Apache2 info leaks, directory listing, `.htaccess`** | In `security.conf`: `ServerTokens Prod`, `TraceEnable Off`, `ServerSignature Off`; in `<Directory /var/www/>`: `Options -Indexes +SymLinksIfOwnerMatch`, `AllowOverride None` $\rightarrow$ `sudo systemctl restart apache2` | CLI only |
+| **Firefox dangerous downloads unblocked** | Policies JSON or GUI | Firefox `Settings > Privacy & Security` $\rightarrow$ check **Block dangerous and deceptive content** + all sub-options |
+
+---
+
+### Super-Niche Vulnerabilities (Semifinals & National Finals Compendium)
+
+When you reach Platinum State, Semifinals, and National Finals, standard checklists hit a ceiling around 60–75 points. The final 25–40 points live in obscure, enterprise-grade misconfigurations and stealth persistence traps.
+
+::: {.callout-important title="National Finals Depth"}
+Comb through these seven advanced categories whenever your score stalls on a hard Linux image. Always verify each finding against the README before remediating.
+:::
+
+#### 1. Drop-In Configuration Overrides ("Ghost Configs")
+Modern Linux daemons load `.d/` drop-in directories that silently override the main config file you just edited.
+
+* **SSH Drop-Ins (`/etc/ssh/sshd_config.d/*.conf`):** OpenSSH applies the *first* value it reads, and `Include /etc/ssh/sshd_config.d/*.conf` sits at the top of `sshd_config`. A file named `00-override.conf` containing `PermitRootLogin yes` silently defeats your edit to `sshd_config`.
+  * *Detect & Fix:* `sudo ls -la /etc/ssh/sshd_config.d/ && sudo sshd -T | grep -i root` $\rightarrow$ edit or remove the rogue `.conf` file and restart `ssh`.
+* **LightDM Drop-Ins (`/etc/lightdm/lightdm.conf.d/` & `/usr/share/lightdm/lightdm.conf.d/`):** A hidden `.conf` file here can re-enable `allow-guest=true` or `autologin-user`.
+  * *Detect & Fix:* `grep -rnE "allow-guest|autologin" /etc/lightdm/ /usr/share/lightdm/ 2>/dev/null` $\rightarrow$ remove or set `allow-guest=false`.
+* **Sysctl Drop-Ins (`/etc/sysctl.d/*.conf`):** Files like `10-kernel-hardening.conf` or `99-custom.conf` can disable ASLR (`kernel.randomize_va_space = 0`) or re-enable forwarding after `/etc/sysctl.conf`.
+  * *Detect & Fix:* `grep -rnE "randomize_va_space|ip_forward|syncookies|ptrace" /etc/sysctl.d/ /usr/lib/sysctl.d/ /etc/sysctl.conf` $\rightarrow$ fix the offending file and run `sudo sysctl --system`.
+* **Systemd Unit Drop-Ins (`/etc/systemd/system/*.service.d/*.conf`):** Attackers attach an `override.conf` containing `ExecStartPre=/tmp/.backdoor` to a legitimate service like `ssh.service` or `cron.service`.
+  * *Detect & Fix:* `find /etc/systemd/system -name "*.conf"` and `systemctl cat <service>` $\rightarrow$ remove malicious drop-in and run `sudo systemctl daemon-reload`.
+* **APT Repository & Hook Overrides (`/etc/apt/apt.conf.d/`):** Look for `APT::Get::AllowUnauthenticated "true"` (disables GPG signature checks) or stealth persistence via `DPkg::Pre-Invoke` / `APT::Update::Pre-Invoke` executing a backdoor every time you run `apt update`.
+  * *Detect & Fix:* `grep -rnE "AllowUnauthenticated|Pre-Invoke|Post-Invoke" /etc/apt/apt.conf.d/` $\rightarrow$ inspect and remove malicious lines.
+
+#### 2. Dynamic Linker & Environment Hijacking (Userland Rootkits)
+* **`/etc/ld.so.preload` Shared-Library Rootkit:** Any `.so` library listed in `/etc/ld.so.preload` is forcibly injected into *every* dynamically linked binary on the OS, letting rootkits hide processes from `ps` and sockets from `ss`.
+  * *Detect & Fix:* `cat /etc/ld.so.preload 2>/dev/null` and `ls -la /etc/ld.so.conf.d/` $\rightarrow$ inspect, empty/remove `/etc/ld.so.preload`, and delete the malicious `.so` binary.
+* **Global `LD_PRELOAD` / Poisoned `PATH`:** Check `/etc/environment`, `/etc/profile`, `/etc/profile.d/*`, and `/etc/bash.bashrc` for `LD_PRELOAD=`, `LD_LIBRARY_PATH=`, or a trailing/leading `:` or `.` (current directory) inside `PATH`.
+  * *Detect & Fix:* `grep -rnE "LD_PRELOAD|LD_LIBRARY_PATH|PATH=" /etc/environment /etc/profile /etc/profile.d/ /etc/bash.bashrc /root/.bashrc 2>/dev/null`.
+
+#### 3. Stealth Privilege Escalation (Beyond `sudo`)
+* **Silent Root-Equivalent Groups (`docker`, `lxd`, `lxc`, `disk`, `shadow`, `adm`, `libvirt`, `kvm`):** A standard user placed in `docker`, `lxd`, or `disk` can mount the host `/` filesystem and obtain instant root access without ever appearing in `sudo`.
+  * *Detect & Fix:* `getent group docker lxd lxc disk shadow adm wheel root libvirt kvm` $\rightarrow$ remove unauthorized members with `sudo gpasswd -d <user> <group>`.
+* **POSIX File Capabilities (`getcap`):** Linux capabilities let a binary hold targeted root powers (e.g., `cap_setuid+ep` on `/usr/bin/python3` or `/bin/tar`, or `cap_dac_read_search+ep` allowing `/etc/shadow` reads) with **no SUID bit visible in `ls -l`**.
+  * *Detect & Fix:* `sudo getcap -r / 2>/dev/null` $\rightarrow$ strip unauthorized capabilities with `sudo setcap -r /path/to/binary`.
+* **Hidden Extended ACLs (`getfacl`):** A file showing `640` can still have a POSIX ACL granting a standard user write access to `/etc/passwd`, `/etc/sudoers`, or `/etc/cron.d`.
+  * *Detect & Fix:* `sudo getfacl -R -s /etc 2>/dev/null` (shows only files with extended ACLs) $\rightarrow$ strip with `sudo setfacl -b <file>`.
+* **Immutable Backdoor Files (`lsattr` / `chattr`):** Malware marked `+i` (immutable) cannot be deleted or edited even by `root` (`Operation not permitted`).
+  * *Detect & Fix:* `sudo lsattr /etc/passwd /etc/shadow /etc/crontab /etc/ld.so.preload 2>/dev/null` $\rightarrow$ unlock with `sudo chattr -i <file>` before editing or deleting.
+* **Non-Root UID 0 / Duplicate UIDs / Unowned Files:**
+  * *Detect & Fix:* `awk -F: '($3 == 0) {print}' /etc/passwd`, `cut -d: -f3 /etc/passwd | sort | uniq -d`, and `sudo find / -xdev \( -nouser -o -nogroup \) 2>/dev/null`.
+* **World-Writable Files & Missing Sticky Bits:**
+  * *Detect & Fix:* `sudo find / -xdev -type f -perm -0002 2>/dev/null` and `sudo find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \) 2>/dev/null` $\rightarrow$ `chmod o-w <file>` or `chmod +t <dir>`.
+
+#### 4. Obscure Persistence Mechanisms
+* **Systemd Timers & User-Level Systemd Units:** Attackers replace `cron` with `.timer` units or place units inside `/home/*/.config/systemd/user/` (which start automatically when `loginctl enable-linger` is set).
+  * *Detect & Fix:* `systemctl list-timers --all`, `ls -la /var/lib/systemd/linger/`, and `find /home -path "*/.config/systemd/user/*"` $\rightarrow$ disable and delete rogue units/timers.
+* **Systemd Generators:** Executables in `/etc/systemd/system-generators/` run automatically at boot/reload as `root`.
+  * *Detect & Fix:* `ls -la /etc/systemd/system-generators/ /usr/local/lib/systemd/system-generators/`.
+* **PAM Backdoors (`pam_permit.so`, `pam_exec.so`, `pam_succeed_if.so`):** Inserting `auth sufficient pam_permit.so` into `/etc/pam.d/common-auth` or `/etc/pam.d/sshd` lets *anyone* log in with *any* password; `pam_exec.so` triggers a hidden script on every login.
+  * *Detect & Fix:* `grep -rnE "pam_permit|pam_exec|pam_succeed_if|pam_rootok" /etc/pam.d/` $\rightarrow$ remove unauthorized lines.
+* **Polkit Rules (`/etc/polkit-1/`):** Rogue JavaScript rules in `/etc/polkit-1/rules.d/` or `.pkla` files in `/etc/polkit-1/localauthority/` grant passwordless `pkexec` root elevation.
+  * *Detect & Fix:* `sudo ls -la /etc/polkit-1/rules.d/ /etc/polkit-1/localauthority/50-local.d/` $\rightarrow$ inspect and delete unauthorized rules.
+* **XDG Autostart, `at` Jobs, `anacron`, `udev`, & NetworkManager Dispatcher:**
+  * *Detect & Fix:* Inspect `/etc/xdg/autostart/`, `/home/*/.config/autostart/`, `sudo atq`, `/etc/anacrontab`, `/etc/rc.local`, `/etc/udev/rules.d/`, and `/etc/NetworkManager/dispatcher.d/`.
+* **SSH Key & `AuthorizedKeysCommand` Backdoors:**
+  * *Detect & Fix:* Check `/root/.ssh/authorized_keys`, `/home/*/.ssh/authorized_keys`, `/home/*/.ssh/rc`, and `grep -i AuthorizedKeysCommand /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*`.
+* **Shell Aliases & Hijacked Profiles:** Malicious `alias sudo=...` or reverse shells appended to `/etc/profile`, `~/.bashrc`, `~/.profile`, or `~/.bash_logout`.
+  * *Detect & Fix:* `grep -rnE "nc |ncat|bash -i|/dev/tcp|curl |wget |alias sudo" /etc/profile /etc/profile.d/ /etc/bash.bashrc /home/*/.bashrc /home/*/.profile /root/.bashrc 2>/dev/null`.
+
+#### 5. Bootloader (GRUB), AppArmor, Auditd & Mount Hardening
+* **GRUB Security & Kernel Boot Flags:** Check `/etc/default/grub` for dangerous flags (`apparmor=0`, `selinux=0`, `nokaslr`, `audit=0`, `init=/bin/sh`), lock `/boot/grub/grub.cfg` to `600`, and if required, set a GRUB PBKDF2 superuser password (`grub-mkpasswd-pbkdf2` + `/etc/grub.d/40_custom` + `sudo update-grub`).
+* **AppArmor Disabled or in Complain Mode:** Verify Mandatory Access Control is active and enforcing:
+  ```bash
+  sudo systemctl enable --now apparmor
+  sudo aa-status
+  sudo aa-enforce /etc/apparmor.d/*
+  ```
+* **Kernel Auditing (`auditd`):** Install `auditd` (`sudo apt install -y auditd audispd-plugins`), enable `auditd.service`, and add rules in `/etc/audit/rules.d/hardening.rules` watching `/etc/passwd`, `/etc/shadow`, `/etc/gshadow`, `/etc/group`, `/etc/sudoers`, and `/etc/sudoers.d/` (`-w /etc/shadow -p wa -k identity`), then reload with `sudo augenrules --load`.
+* **Mount Options (`/tmp`, `/var/tmp`, `/dev/shm`):** Verify temporary mounts include `nodev,nosuid,noexec` in `/etc/fstab` (`findmnt -kn /tmp /var/tmp /dev/shm`) so attackers cannot execute binaries dropped in `/tmp`.
+* **Obscure Kernel Module Blacklisting:** Prevent loading legacy filesystems and uncommon network protocols by adding `install <module> /bin/false` and `blacklist <module>` in `/etc/modprobe.d/hardening.conf` for `cramfs`, `freevxfs`, `jffs2`, `hfs`, `hfsplus`, `udf`, `dccp`, `sctp`, `rds`, and `tipc` (and `usb-storage` if not needed).
+* **Core Dump Restrictions:** Prevent SUID/process core dumps from leaking credentials by setting `* hard core 0` in `/etc/security/limits.conf` alongside `fs.suid_dumpable = 0` in `sysctl`.
+
+#### 6. Package Integrity, Binary Tampering & Network Poisoning
+* **Trojanized System Binaries (`dpkg -V` / `debsums`):** In high-tier VMs, an attacker may replace `/bin/ls`, `/usr/bin/sudo`, or `/usr/sbin/sshd` with a backdoored binary.
+  * *Detect & Fix:* Run `sudo dpkg -V` (or `sudo apt install debsums && sudo debsums -c`) to flag any binary whose checksum does not match the official distro package, then restore it cleanly with `sudo apt install --reinstall <package>`.
+* **Poisoned `/etc/hosts` or Rogue APT Sources:** Attackers redirect security update domains (like `security.ubuntu.com`) to `127.0.0.1` in `/etc/hosts`, or add untrusted HTTP/PPA repositories in `/etc/apt/sources.list.d/`.
+  * *Detect & Fix:* Inspect `cat /etc/hosts`, `cat /etc/resolv.conf`, and `grep -rn "^deb" /etc/apt/sources.list /etc/apt/sources.list.d/`.
+* **Cron & `at` Access Whitelisting:** Remove `/etc/cron.deny` and `/etc/at.deny`, and create `/etc/cron.allow` and `/etc/at.allow` (`chmod 600`, `root:root`) listing only authorized users (typically `root`) so standard users cannot schedule background jobs.
+
+#### 7. Niche Service Traps (NFS, CUPS, SSH Host Keys, Weak Crypto)
+* **Insecure NFS Exports (`/etc/exports`):** Watch for `no_root_squash` (lets remote root own local files as root) or wildcard `*` read-write exports; remove unauthorized exports or enforce `root_squash`.
+* **Open Printing / Discovery Services (`cups`, `avahi-daemon`, `rpcbind`):** Unless required by the README, disable `avahi-daemon` (mDNS), `cups` / `cups-browsed` (TCP 631), and `rpcbind` (port 111).
+* **SSH Private Key Permissions & Weak Ciphers:** Private host keys (`/etc/ssh/ssh_host_*_key`) must be `600` (`root:root`); verify `sshd -T` does not advertise legacy `arcfour`, `3des-cbc`, or `hmac-md5`/`hmac-sha1` algorithms.
+* **Kernel ASLR Disabled (`kernel.randomize_va_space = 0`):** Always check `sysctl kernel.randomize_va_space`—anything other than `2` disables full Address Space Layout Randomization.
+
+## Worked Competition Scenario
+
+**Scenario:** You are at 86/100 on a Semifinals Debian 12 image. You already set `PermitRootLogin no` in `/etc/ssh/sshd_config`, locked `/etc/shadow` to `640`, and removed all unauthorized `sudo` users—yet the Scoring Report still shows no points for SSH root login and hints at a remaining privilege-escalation vulnerability.
+
+**Resolution:**
+1. Run `sudo sshd -T | grep permitrootlogin`—it still outputs `permitrootlogin yes`! Inspect `/etc/ssh/sshd_config.d/` and find `01-remote.conf` overriding `PermitRootLogin yes`. Delete the line, run `sudo sshd -t`, and restart `ssh`.
+2. Run `sudo getcap -r / 2>/dev/null` and `getfacl /etc/shadow`. You discover `/usr/bin/python3.11 cap_setuid=ep` and a POSIX ACL giving a standard user `r--` on `/etc/shadow`.
+3. Strip both with `sudo setcap -r /usr/bin/python3.11` and `sudo setfacl -b /etc/shadow`. Your score jumps to 100/100.
+
+## Quick-Reference Checklist
+
+- Verify effective SSH settings with `sudo sshd -T` (never trust `/etc/ssh/sshd_config` without checking `/etc/ssh/sshd_config.d/`).
+- Check `/etc/ld.so.preload`, `sudo getcap -r /`, `getent group docker lxd disk shadow`, and `sudo getfacl -R -s /etc`.
+- Audit `systemctl list-timers --all`, `/etc/systemd/system/*.service.d/`, `/etc/polkit-1/rules.d/`, and `/etc/apt/apt.conf.d/`.
+- Confirm `aa-status` (AppArmor enforcing), `auditd` active, `kernel.randomize_va_space = 2`, and `dpkg -V` clean.
+- Harden all README critical services (`sshd`, `vsftpd`, `apache2`/`nginx`, `samba`, `mysql`/`mariadb`, `firefox`).
+
+## Review Questions & Drills
+
+1. You changed `PermitRootLogin yes` to `no` in `/etc/ssh/sshd_config` and restarted `ssh`, yet `sudo sshd -T` still reports `permitrootlogin yes`. Where is the override hiding, and why did it win?
+2. How can a standard Linux user who is **not** in the `sudo` group and has no SUID binaries still escalate to `root` if they are a member of the `lxd` or `docker` group, or if `/usr/bin/python3` has `cap_setuid+ep`?
+3. What single command detects whether an attacker replaced a legitimate system binary like `/usr/bin/passwd` with a backdoored version?
+4. Why does `sudo rm /etc/ld.so.preload` sometimes return `Operation not permitted` even when executed as `root`, and what command fixes it?
+5. Which three directives in `/etc/apache2/conf-available/security.conf` prevent Apache from leaking version details and responding to HTTP `TRACE` requests?

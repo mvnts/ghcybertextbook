@@ -57,3 +57,7 @@ style-guide.md     tone, structure, and formatting rules for every chapter
 3. Create the `.qmd` file first, then add it to `_quarto.yml`. Quarto fails the build if `_quarto.yml` lists a file that doesn't exist.
 4. Update the chapter's status in `outline.md` (`[Planned]`, `[Drafted]`, or `[Reviewed]`).
 5. Render locally, or push and check that the Actions build passes.
+
+## License
+
+The book is licensed under [Creative Commons Attribution 4.0 International](LICENSE) (CC BY 4.0). You can share and adapt it for any purpose, including commercially, as long as you credit the authors and link to the license.

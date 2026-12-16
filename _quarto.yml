@@ -2,7 +2,7 @@ project:
   type: book
 
 book:
-  title: "Madoc of Wisdom"
+  title: "Maddoc of Wisdom"
   author: "Maddox Sanoy, Gevorg Marutyan, Gem ini, Anne Thropic"
   chapters:
     - index.qmd

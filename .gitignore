@@ -1,0 +1,12 @@
+# Quarto build output
+/_book/
+/.quarto/
+*_files/
+*.tex
+*.log
+*.aux
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,206 @@
+# Updates, Services, Firewall, Kernel Hardening, and Malware Hunting {#sec-linux-ops}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Configure automatic daily update checks, important security updates, and targeted package patching without causing competition penalties.
+- Audit and remove prohibited software, games, hacking tools, and unauthorized services cleanly with `apt purge` and `autoremove`.
+- Enable and tune `ufw` and kernel network parameters in `/etc/sysctl.conf` and `/etc/sysctl.d/`.
+- Hunt and eradicate netcat backdoors, cron jobs, malicious `systemd` units, and hidden rootkits.
+:::
+
+## Software Updates & Patch Hygiene {#sec-linux-updates}
+
+Keeping the OS and high-risk packages (`openssh-server`, `sudo`, `systemd`, `firefox`, `chromium`, `thunderbird`, `vsftpd`) patched is worth major points in every round.
+
+### Configuring Automatic Security Updates
+* **Ubuntu / Debian GUI:** Open **Software & Updates** (`Settings > About > Software Updates` on Ubuntu 22, or search "Software & Updates") $\rightarrow$ **Updates** tab:
+  * Check **Important security updates** (under *Install updates from:* or *Subscribed to:*).
+  * Set **Automatically check for updates:** to **Daily**.
+  * Set **When there are security updates:** to **Download and install automatically** (or **Display immediately** per README).
+  * Set **Notify me of a new Ubuntu version:** to **Never** (prevents accidental OS release upgrades).
+* **Linux Mint GUI:** Open **Update Manager** $\rightarrow$ `Edit > Preferences > Automation` $\rightarrow$ enable **Refresh the list of updates automatically** and **Apply updates automatically**; check **Software Sources** to ensure security repositories are enabled.
+* **CLI (`unattended-upgrades`):**
+  ```bash
+  sudo apt install -y unattended-upgrades
+  sudo dpkg-reconfigure -plow unattended-upgrades
+  ```
+  Verify `/etc/apt/apt.conf.d/20auto-upgrades` contains:
+  ```text
+  APT::Periodic::Update-Package-Lists "1";
+  APT::Periodic::Unattended-Upgrade "1";
+  ```
+
+### Updating Packages Safely Under a 4-Hour Clock
+1. Always update repositories first: `sudo apt update`.
+2. **Patch scored high-value apps immediately** instead of waiting on a huge full upgrade:
+   ```bash
+   sudo apt install --only-upgrade firefox chromium google-chrome-stable thunderbird openssh-server sudo systemd vsftpd
+   ```
+3. Run `sudo apt upgrade -y` toward the middle or end of the round.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never click **Yes** on a popup offering to upgrade to a new OS release (e.g., Ubuntu 22.04 to 24.04) if the README requires staying on the current version. Also, if `apt upgrade` prompts about a modified configuration file like `/etc/ssh/sshd_config`, always select **keep the local version currently installed** so your hardening changes are not overwritten.
+:::
+
+## Auditing Packages & Removing Prohibited Software {#sec-linux-packages}
+
+Check installed packages against the README policy (which typically bans games, hacking tools, P2P clients, IRC clients, crypto miners, and unauthorized servers):
+
+```bash
+# List all installed packages or manually installed packages
+dpkg -l
+apt-mark showmanual
+
+# Purge a prohibited package AND its config files, then clean unused libraries
+sudo apt purge -y aisleriot ophcrack wireshark john aircrack-ng ettercap endless-sky gnome-chess freeciv zangband transmission-gtk amule hexchat xmrig
+sudo apt autoremove --purge -y
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+Always follow `apt remove` or `apt purge` with **`sudo apt autoremove --purge`**. Scoring Engines often check whether a prohibited program's supporting libraries (like `wireshark-common` or `guile` libs for `aisleriot`) are completely gone before awarding points.
+:::
+
+Watch also for **required software** in the README (such as installing `x2goserver`): install it with `sudo apt install <package>` and verify you do not accidentally kill its background service afterward.
+
+## Auditing Services & Listening Ports {#sec-linux-services}
+
+Combine `systemctl` and `ss` to find every active daemon and open network socket:
+
+```bash
+# List all active/running systemd services
+systemctl list-units --type=service --state=running
+
+# List all listening TCP and UDP sockets with owning Process IDs (PIDs)
+sudo ss -tulpn
+
+# Stop, disable, and purge an unauthorized service (e.g., nginx, apache2, vsftpd, samba)
+sudo systemctl stop nginx
+sudo systemctl disable nginx
+sudo apt purge -y nginx && sudo apt autoremove -y
+```
+
+## Host Firewall (`ufw`) {#sec-linux-ufw}
+
+Before turning on **Uncomplicated Firewall (UFW)**, allow every port needed by README critical services so you do not break availability:
+
+```bash
+# Install ufw if missing (common on Debian)
+sudo apt install -y ufw
+
+# Set secure defaults
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+
+# Allow ONLY required README services (examples)
+sudo ufw allow 22/tcp     # SSH (if critical)
+sudo ufw allow 80/tcp     # HTTP (if critical)
+sudo ufw allow 443/tcp    # HTTPS (if critical)
+sudo ufw allow 21/tcp     # FTP (if critical)
+
+# Enable firewall and verify
+sudo ufw enable
+sudo ufw status verbose
+```
+
+## Kernel & Network Stack Hardening (`sysctl`) {#sec-linux-sysctl}
+
+The Linux kernel exposes runtime network and memory security toggles via **`sysctl`** (`/etc/sysctl.conf` and `/etc/sysctl.d/*.conf`).
+
+```text
+# /etc/sysctl.d/99-cyberpatriot-hardening.conf
+
+# Network protections (commonly scored across all rounds)
+net.ipv4.tcp_syncookies = 1
+net.ipv4.ip_forward = 0
+net.ipv6.conf.all.forwarding = 0
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = 0
+net.ipv6.conf.default.accept_source_route = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+net.ipv4.conf.all.log_martians = 1
+
+# Kernel & memory protections (Semifinals / National Finals depth)
+kernel.randomize_va_space = 2
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.yama.ptrace_scope = 1
+kernel.sysrq = 0
+fs.suid_dumpable = 0
+fs.protected_hardlinks = 1
+fs.protected_symlinks = 1
+fs.protected_fifos = 2
+fs.protected_regular = 2
+```
+
+Apply all files immediately and verify the live values:
+
+```bash
+sudo sysctl --system
+sudo sysctl net.ipv4.tcp_syncookies net.ipv4.ip_forward kernel.randomize_va_space
+```
+
+::: {.callout-important title="National Finals Depth"}
+Linux applies `/etc/sysctl.d/*.conf` in lexical order *and* `/etc/sysctl.conf`. Check for rogue files like `/etc/sysctl.d/10-kernel-hardening.conf` setting `kernel.randomize_va_space = 0` (disabling ASLR!)—editing only `/etc/sysctl.conf` will fail if a later drop-in overrides your setting. Always verify the live value with `sysctl <key>`.
+:::
+
+## Malware, Backdoors, and Persistence Hunting {#sec-linux-malware}
+
+Antivirus tools like `clamav` miss custom shell scripts, cron backdoors, and malicious services. Hunt persistence manually across four primary locations:
+
+1. **Listening Backdoors (Netcat / Python / Socat):**
+   * Run `sudo ss -tulpn` and inspect unfamiliar processes or ports (such as `nc.traditional` or `ncat` on port `1337` or `4444`).
+   * Before killing the process, check *what keeps restarting it*—otherwise `cron` or `systemd` will respawn it within 60 seconds.
+2. **System & Per-User Cron Jobs:**
+   ```bash
+   cat /etc/crontab
+   ls -la /etc/cron.d/ /etc/cron.daily/ /etc/cron.hourly/ /etc/cron.weekly/ /etc/cron.monthly/
+   sudo ls -la /var/spool/cron/crontabs/
+   for u in $(cut -f1 -d: /etc/passwd); do sudo crontab -u "$u" -l 2>/dev/null; done
+   ```
+   Delete malicious entries (via `sudo nano /etc/crontab` or `sudo crontab -u <user> -e`), then kill the running process (`sudo pkill -f nc.traditional`) and remove its binary or package (`which nc.traditional` $\rightarrow$ `sudo apt purge netcat-traditional` or `sudo rm`).
+3. **Malicious `systemd` Services:**
+   * Inspect suspicious units found in `systemctl list-units --type=service --state=running` using **`systemctl cat <unit>.service`** to reveal both the `.service` file path and the `ExecStart=` payload script.
+   * Clean completely:
+     ```bash
+     sudo systemctl disable --now suspicious.service
+     sudo rm /usr/local/bin/malicious_script.sh
+     sudo rm /etc/systemd/system/suspicious.service
+     sudo systemctl daemon-reload
+     ```
+4. **Hidden Scripts & Rootkits in User Folders:**
+   * Press `Ctrl+H` in the file manager or run `find /home -maxdepth 3 -name ".*"` and inspect `Downloads`, `Documents`, and `/tmp` for rogue scripts (e.g., `rootkit.sh`). Delete them and **empty the Trash** (`rm -rf ~/.local/share/Trash/*`).
+
+## Worked Competition Scenario
+
+**Scenario:** Running `sudo ss -tlnp` shows `ncat` listening on `0.0.0.0:1337`. You run `sudo pkill ncat`, but one minute later it reappears. Meanwhile, `systemctl list-units --type=service --state=running` shows an unfamiliar unit named `syshelper.service`.
+
+**Resolution:**
+1. Check every user's crontab (`for u in $(cut -f1 -d: /etc/passwd); do sudo crontab -u "$u" -l 2>/dev/null; done`) and `/etc/crontab`. You find `* * * * * ncat -l 1337` inside the current user's crontab. Remove that line with `crontab -e`, save, run `sudo pkill ncat`, and verify port `1337` is gone in `sudo ss -tlnp`.
+2. Run `systemctl cat syshelper.service` to find `ExecStart=/usr/local/bin/beacon.sh`. Inspect it for any Forensics clues, then run `sudo systemctl disable --now syshelper.service`, delete `/usr/local/bin/beacon.sh` and `/etc/systemd/system/syshelper.service`, and run `sudo systemctl daemon-reload`.
+
+## Quick-Reference Checklist
+
+- Configure Daily update checks and Important Security Updates; update scored apps (`firefox`, `chromium`, `openssh-server`, `sudo`, `systemd`, `vsftpd`).
+- Purge all prohibited games, hacking tools, P2P clients, and miners, followed by `sudo apt autoremove --purge`.
+- Enable `ufw` after allowing critical service ports.
+- Apply `sysctl` network & kernel hardening (`tcp_syncookies=1`, `ip_forward=0`, `rp_filter=1`, `accept_redirects=0`, `accept_source_route=0`) and run `sudo sysctl --system`.
+- Audit `ss -tulpn`, all crontabs, `systemctl cat` on unknown units, and hidden files in `/home/`.
+
+## Review Questions & Drills
+
+1. Why does running `sudo pkill ncat` alone often fail to permanently remove a netcat backdoor?
+2. Which `systemctl` subcommand displays the exact file path and `ExecStart=` script of a suspicious service without searching the disk manually?
+3. What is the difference between `net.ipv4.conf.all.rp_filter=1` and `net.ipv4.conf.default.rp_filter=1`?
+4. Why should you choose **keep the local version currently installed** if `apt upgrade` prompts you about `/etc/ssh/sshd_config`?
+5. What command cleans up orphaned libraries after uninstalling a prohibited application like `aisleriot` or `wireshark`?

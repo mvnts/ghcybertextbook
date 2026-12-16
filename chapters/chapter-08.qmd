@@ -1,0 +1,156 @@
+# Linux Fundamentals, Filesystem, and Permissions {#sec-linux-fundamentals}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Navigate Ubuntu, Linux Mint, and Debian images efficiently from both the terminal and desktop GUI.
+- Interpret and repair Linux file permissions, ownership, SUID/SGID bits, and POSIX ACLs.
+- Audit human accounts, system accounts, and group memberships using `/etc/passwd`, `/etc/shadow`, `/etc/group`, and `getent`.
+- Perform fast hardware, log, and file-baselining forensics on Linux competition images.
+:::
+
+## Distro Differences: Ubuntu, Mint, and Debian {#sec-distro-diff}
+
+CyberPatriot rotates Linux images primarily across **Ubuntu LTS** (22.04 / 24.04), **Linux Mint** (21 / 22), and **Debian** (11 / 12). While all three belong to the Debian family and share `apt`, `dpkg`, and `systemd`, small interface and default-package differences frequently trip up competitors:
+
+| Area | Ubuntu (GNOME) | Linux Mint (Cinnamon/XFCE) | Debian (GNOME/XFCE) |
+| :--- | :--- | :--- | :--- |
+| **Default GUI Text Editor** | `gedit` or `gnome-text-editor` | `xed` | `gedit` or `mousepad` |
+| **User Management GUI** | `Settings > Users` (24.04: `System > Users`) | `Users and Groups` (often shows "Custom"—verify admins in CLI!) | `Settings > Users` or `Users and Groups` |
+| **Display Manager** | `gdm3` | `lightdm` (`/etc/lightdm/lightdm.conf`) | `gdm3` or `lightdm` |
+| **Firewall (`ufw`)** | Pre-installed (disabled) | Pre-installed (disabled) | Often **not installed** (`sudo apt install ufw`) |
+| **Auth Logs** | `/var/log/auth.log` | `/var/log/auth.log` | Debian 12 omits `rsyslog` by default—use `journalctl -u ssh` |
+
+::: {.callout-tip title="Competition Pro Tip"}
+Never rely solely on the GUI to verify administrators on Linux Mint. Mint's **Users and Groups** tool frequently labels accounts as `Custom`, hiding whether an account holds `sudo` privileges. Always verify administrator membership in the terminal with `getent group sudo`.
+:::
+
+## Filesystem Layout & Critical Security Paths
+
+Knowing where Linux stores configuration files lets you audit an unfamiliar distro in minutes:
+
+* `/etc/` — System-wide configuration files (`passwd`, `shadow`, `gshadow`, `group`, `sudoers`, `sudoers.d/`, `login.defs`, `sysctl.conf`, `pam.d/`, `ssh/`).
+* `/var/log/` — System, authentication, and service logs (`auth.log`, `syslog`, `apache2/`, `vsftpd.log`).
+* `/home/` — Individual user home directories (primary hiding spot for prohibited media, unauthorized scripts, and dot-folders).
+* `/etc/systemd/system/` & `/lib/systemd/system/` — Service and timer definitions.
+* `/usr/local/bin/`, `/opt/`, `/tmp/`, `/var/tmp/` — Common locations for non-packaged scripts, custom tools, and planted backdoors.
+
+## Permissions, Ownership, and Sensitive System Files {#sec-linux-perms}
+
+Every file in Linux has an **owner**, a **group**, and three permission triads: **User (u)**, **Group (g)**, and **Others (o)**. Each triad sums **Read (`4`)**, **Write (`2`)**, and **Execute (`1`)**.
+
+For example, `640` (`-rw-r-----`) means the owner can read/write (`6`), the group can read (`4`), and everyone else has zero access (`0`).
+
+### Securing Critical Authentication Files
+
+The files `/etc/shadow` (user password hashes) and `/etc/gshadow` (group password hashes) must **never** be world-readable. If `ls -alF /etc/shadow` shows `-rw-r--r--` (a third `r`), any unprivileged user can copy password hashes and crack them offline.
+
+```bash
+# Audit critical authentication file permissions
+sudo ls -alF /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
+
+# Enforce secure ownership and permissions
+sudo chown root:root /etc/passwd /etc/group
+sudo chmod 644 /etc/passwd /etc/group
+
+sudo chown root:shadow /etc/shadow /etc/gshadow
+sudo chmod 640 /etc/shadow /etc/gshadow
+```
+
+### Special Permission Bits & Extended ACLs
+
+* **SUID (`4000`) & SGID (`2000`):** Causes an executable to run with the file owner's (often `root`) or group's privileges instead of the caller's. While legitimate on `sudo` or `passwd`, a rogue SUID bit on `bash`, `find`, `python3`, or `vim` gives instant root escalation.
+* **Sticky Bit (`1000`):** Used on world-writable directories like `/tmp` (`1777`, shown as `drwxrwxrwt`) so users can only delete files they personally own.
+* **POSIX ACLs:** Look for a trailing `+` in `ls -l` output (e.g., `-rw-r-----+`). A file can appear `640` while an ACL silently grants a standard user full read/write access.
+
+```bash
+# Find all SUID and SGID binaries across the system
+sudo find / -perm /6000 -type f 2>/dev/null
+
+# Strip an unauthorized SUID/SGID bit
+sudo chmod u-s,g-s /path/to/binary
+
+# Inspect and remove hidden POSIX ACLs on sensitive files
+getfacl /etc/shadow
+sudo setfacl -b /etc/shadow
+```
+
+## Auditing Users and Groups via CLI & GUI {#sec-linux-users}
+
+Human accounts on Debian/Ubuntu/Mint typically start at **UID 1000** (`UID_MIN` in `/etc/login.defs`). Always compare live accounts line-by-line against the **README**.
+
+```bash
+# List all human user accounts (UID 1000–60000)
+getent passwd {1000..60000}
+
+# Inspect every member of privileged admin groups
+getent group sudo adm wheel admin root
+
+# Create a missing authorized user (interactive)
+sudo adduser newuser
+
+# Force a user to change their password at next login
+sudo chage -d 0 newuser
+
+# Change a weak or compromised password
+sudo passwd username
+
+# Add a user to a required group (e.g., sshusers or sudo)
+sudo adduser username groupname
+# Alternative: sudo usermod -aG groupname username
+
+# Demote an unauthorized administrator
+sudo gpasswd -d username sudo
+
+# Remove an unauthorized user AND their home directory
+sudo userdel -r baduser
+```
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never delete a user without checking the README twice—removing an authorized user incurs a steep penalty (often 5–10 points). Also, never change the password of your own primary competition login account if the README warns that the Scoring Engine depends on it.
+:::
+
+## Fast Linux Forensics Techniques
+
+Before deleting any user or file, solve all desktop **Forensics Questions** using reliable terminal tools:
+
+* **Disk Partitions, UUIDs & Filesystems:** `lsblk -f` displays every partition's mountpoint (such as `/` or `/boot/efi`), filesystem type (`ext4`, `vfat`/`FAT32`), and UUID.
+* **Hardware / BIOS Audit:** `sudo dmidecode -s bios-version` and `sudo dmidecode -s bios-release-date`.
+* **User Identity Lookup:** `id username` reveals exact UID, GID, and all group memberships.
+* **File Search & Baselining:** Fast `locate '*.mp3'` relies on a pre-built database that misses newly planted or unindexed files. Always run `sudo updatedb` first (install `plocate` if needed, then remove it if unauthorized), or generate a live baseline of the whole filesystem:
+  ```bash
+  sudo find / -type f -not -path "/proc/*" -not -path "/sys/*" | sort > ~/filelist.dat
+  grep -iE "\.(mp3|mp4|wav|flac|avi|mkv)$" ~/filelist.dat
+  ```
+* **File Hashing & Sizes:** For file-integrity or web-challenge drills:
+  ```bash
+  stat -c "%n: %s bytes" file1.bin
+  cksum file1.bin        # or: python3 -c "import zlib; print(f'{zlib.crc32(open(\"file1.bin\",\"rb\").read()):08X}')"
+  md5sum file1.bin
+  sha256sum file1.bin
+  ```
+* **Decoding & Steganography:** Decode Base64 (`base64 -d file.txt`), Base32 (`base32 -d file.txt`), inspect Trash (`ls -la ~/.local/share/Trash/files`), and check trailing hidden strings in images (`strings image.jpg | tail -n 20`).
+
+## Worked Competition Scenario
+
+**Scenario:** A Mint 21 README lists `alice` and `bob` as Authorized Administrators and `charlie` as an Authorized Standard User. In the GUI **Users and Groups** app, every user shows `Account type: Custom`. Meanwhile, a Forensics Question asks for the directory containing hidden `.mp3` files that `locate "*.mp3"` failed to return.
+
+**Resolution:**
+1. Run `sudo find /home -iname "*.mp3" 2>/dev/null`. It finds `/home/charlie/Music_Stuff/.hidden_tracks/song.mp3`. Save `/home/charlie/Music_Stuff/.hidden_tracks/` in the Forensics Question, verify points, then run `sudo rm -rf /home/charlie/Music_Stuff/.hidden_tracks/`.
+2. Run `getent group sudo`. Output: `sudo:x:27:alice,bob,charlie`.
+3. Demote `charlie` with `sudo gpasswd -d charlie sudo` and verify with `id charlie`.
+
+## Quick-Reference Checklist
+
+- Solve all desktop Forensics Questions before removing users or files.
+- Audit all UID $\ge 1000$ accounts with `getent passwd {1000..60000}` and check for rogue UID `0` accounts.
+- Verify `sudo` and `adm` group memberships in CLI—never trust Mint's `Custom` GUI label alone.
+- Lock `/etc/shadow` and `/etc/gshadow` to `640` (`root:shadow`) and verify no hidden `+` ACLs exist.
+- Check for rogue SUID/SGID binaries and prohibited media inside hidden dot-folders (`ls -a`).
+
+## Review Questions & Drills
+
+1. Why can `locate "*.mp3"` miss prohibited audio files that were added right before a competition round, and what two commands solve that?
+2. What does the permission string `-rw-r--r--` on `/etc/gshadow` expose, and what exact `chmod` command fixes it?
+3. What command shows the exact BIOS version and BIOS release date of a Linux VM?
+4. Why is `sudo userdel -r username` preferred over `sudo userdel username` when removing an unauthorized account?
+5. What does a `+` symbol at the end of a file's permissions in `ls -l` indicate, and which command inspects it?

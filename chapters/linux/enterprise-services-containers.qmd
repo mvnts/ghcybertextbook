@@ -1,0 +1,252 @@
+# Enterprise Linux Server Roles & Container Security {#sec-linux-enterprise-services}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Harden **BIND9 DNS** against open recursion, unauthorized zone transfers,
+  version disclosure, and poisoned records.
+- Lock down **Postfix** and **Dovecot** mail servers against open relaying
+  and plaintext authentication.
+- Secure **PostgreSQL**, **Redis**, and **MongoDB** database services.
+- Remediate high-risk network roles including **SNMP**, **Squid Proxy**, and
+  **NFS** exports.
+- Audit and harden **Docker** and **Podman** containers to eliminate
+  container-to-host privilege escalation.
+:::
+
+## Hardening BIND9 DNS (`named`) {#sec-bind9}
+
+Misconfigured DNS servers are prime targets for amplification attacks,
+internal network reconnaissance, and traffic redirection. On Debian/Ubuntu,
+configs live in `/etc/bind/` (`named.conf.options`, `named.conf.local`); on
+AlmaLinux/Fedora, the main file is `/etc/named.conf`.
+
+```text
+// Key hardening options inside /etc/bind/named.conf.options
+options {
+    directory "/var/cache/bind";
+    version "not currently available";  // Hide BIND version string
+    recursion no;                       // Disable open recursion (auth DNS)
+    allow-transfer { none; };           // Block unauthorized AXFR dumps
+    allow-query { 127.0.0.1; 192.168.1.0/24; }; // Restrict if internal
+    dnssec-validation auto;
+};
+```
+
+Always validate both syntax and zone files before restarting, and inspect
+zone files for rogue `A` or `CNAME` records pointing internal domains to an
+attacker IP:
+
+```bash
+sudo named-checkconf
+sudo named-checkzone example.local /etc/bind/db.example.local
+sudo systemctl restart bind9 2>/dev/null || sudo systemctl restart named
+```
+
+## Hardening Mail Servers (Postfix & Dovecot) {#sec-mail-servers}
+
+### Postfix (SMTP — `/etc/postfix/main.cf`)
+An **open mail relay** lets attackers send spam or phishing through your
+server. Inspect active non-default settings with `postconf -n`:
+
+```bash
+# Prevent open relaying and disable user enumeration commands
+sudo postconf -e "mynetworks = 127.0.0.0/8 [::ffff:127.0.0.0]/104 [::1]/128"
+sudo postconf -e "smtpd_relay_restrictions = permit_mynetworks, \
+  permit_sasl_authenticated, defer_unauth_destination"
+sudo postconf -e "disable_vrfy_command = yes"
+sudo postconf -e "smtpd_helo_required = yes"
+sudo postconf -e "smtpd_tls_security_level = may"
+sudo postconf -e "smtpd_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1"
+sudo postconf -e "smtpd_banner = \$myhostname ESMTP"
+
+sudo postfix check && sudo systemctl restart postfix
+```
+
+### Dovecot (IMAP / POP3 — `/etc/dovecot/conf.d/`)
+Force encrypted authentication (`10-auth.conf` and `10-ssl.conf`) and verify
+effective values with `sudo doveconf -n`:
+
+```text
+# /etc/dovecot/conf.d/10-auth.conf
+disable_plaintext_auth = yes
+auth_mechanisms = plain login
+
+# /etc/dovecot/conf.d/10-ssl.conf
+ssl = required
+ssl_min_protocol = TLSv1.2
+```
+
+## Hardening Databases: PostgreSQL, Redis, and MongoDB {#sec-databases}
+
+| Service | Primary Config Path | Top Misconfigurations to Fix |
+| :--- | :--- | :--- |
+| **PostgreSQL** | `/etc/postgresql/<ver>/main/pg_hba.conf` & `postgresql.conf` | `trust` auth method (allows passwordless DB login!), `listen_addresses = '*'`, `ssl = off`, weak `md5` auth instead of `scram-sha-256`. |
+| **Redis** | `/etc/redis/redis.conf` | Bound to `0.0.0.0` (`protected-mode no`), no `requirepass` password, dangerous commands (`FLUSHALL`, `CONFIG`, `EVAL`) exposed. |
+| **MongoDB** | `/etc/mongod.conf` | `security.authorization: disabled`, `net.bindIp: 0.0.0.0` exposing unauthenticated collections to the network. |
+
+### Targeted Database Remediation Snippets
+
+* **PostgreSQL:** In `pg_hba.conf`, replace every `trust` or `md5` entry
+  with `scram-sha-256` (or `peer` for local `postgres` socket). In
+  `postgresql.conf`, set `listen_addresses = 'localhost'` (unless README
+  requires remote DB clients), `password_encryption = scram-sha-256`, and
+  `ssl = on`.
+* **Redis (`/etc/redis/redis.conf`):**
+  ```text
+  bind 127.0.0.1 -::1
+  protected-mode yes
+  requirepass StrongRandomRedisPass!2026
+  rename-command FLUSHDB ""
+  rename-command FLUSHALL ""
+  rename-command CONFIG ""
+  rename-command DEBUG ""
+  ```
+* **MongoDB (`/etc/mongod.conf`):**
+  ```yaml
+  net:
+    port: 27017
+    bindIp: 127.0.0.1
+  security:
+    authorization: enabled
+  ```
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Before setting `bind 127.0.0.1` or enabling `requirepass`/`authorization` on
+a database, check whether a critical web application on the same VM or
+another VM connects to that database. Update the web app's config or verify
+the app still loads cleanly right after restarting the database.
+:::
+
+## Hardening SNMP, Squid Proxy, and NFS {#sec-snmp-squid-nfs}
+
+### SNMP (`/etc/snmp/snmpd.conf`)
+SNMPv1 and SNMPv2c transmit **community strings** (`public`, `private`) in
+cleartext—and a writable `rwcommunity private` lets an attacker modify host
+configuration remotely.
+* Remove or comment out all `rocommunity`, `rwcommunity`, `rocommunity6`,
+  and `rwcommunity6` lines.
+* Bind only to loopback (`agentAddress udp:127.0.0.1:161`) if local-only, or
+  enforce **SNMPv3** with authentication and encryption (`authPriv`, SHA +
+  AES) via `createUser` / `rouser`.
+
+### Squid HTTP Proxy (`/etc/squid/squid.conf`)
+An open Squid proxy allows external attackers to pivot through your network.
+* Never allow `http_access allow all`. Ensure `http_access deny all` is the
+  final access rule and restrict allowed sources to explicit internal
+  `localnet` subnets.
+* Set `httpd_suppress_version_string on` and `forwarded_for delete`, then
+  validate with `sudo squid -k parse`.
+
+### NFS File Shares (`/etc/exports`)
+Inspect active exports with `cat /etc/exports` and `sudo exportfs -v`.
+* **Critical Trap (`no_root_squash`):** Never allow `no_root_squash`—it lets
+  a remote root user create SUID root binaries inside the shared folder.
+  Always enforce **`root_squash`** (or `all_squash`).
+* **Critical Trap (Wildcard Write):** Replace `*(rw,...)` with explicit
+  authorized subnet CIDRs (e.g., `192.168.1.0/24(ro,sync,root_squash,no_subtree_check)`).
+* Apply changes cleanly with `sudo exportfs -ra`.
+
+---
+
+## Container Security: Docker and Podman {#sec-containers}
+
+Semifinals and National Finals images increasingly run internal web portals
+or microservices inside **Docker** or **Podman**. A single misconfigured
+container can hand an attacker full root control of the host OS.
+
+### 1. Auditing Running Containers for Host-Escape Traps
+```bash
+# List ALL containers (running and stopped), ports, and images
+sudo docker ps -a
+
+# Inspect every container for privileged mode, host namespaces, and mounts
+sudo docker inspect --format \
+  '{{.Name}} | Priv={{.HostConfig.Privileged}} | Net={{.HostConfig.NetworkMode}} | PID={{.HostConfig.PidMode}} | Mounts={{range .Mounts}}{{.Source}}:{{.Destination}} {{end}}' \
+  $(sudo docker ps -aq)
+```
+
+Red flags to remediate immediately (verify README requirements first):
+* **`Priv=true` (`--privileged`):** Grants the container near-full host
+  kernel and device access. Recreate without `--privileged`.
+* **Dangerous Bind Mounts:** Mounting `/`, `/etc`, `/root`, or
+  **`/var/run/docker.sock`** inside a container lets any process inside the
+  container take over the host as root.
+* **Host Namespaces (`--net=host`, `--pid=host`):** Breaks container network
+  and process isolation.
+* **Running as `root` Inside Container:** Check with
+  `sudo docker inspect --format '{{.Name}} User={{.Config.User}}' $(sudo docker ps -aq)`.
+
+### 2. Hardening the Docker Daemon & Host Access
+* **Audit the `docker` Group:** Anyone in `getent group docker` is
+  effectively `root`. Remove every unauthorized user with
+  `sudo gpasswd -d <user> docker`.
+* **Lock Down the Docker Socket:** Confirm `/var/run/docker.sock` is owned
+  by `root:docker` with mode `660` (`ls -l /var/run/docker.sock`), and
+  confirm Docker is **not** listening unencrypted on TCP port `2375`
+  (`sudo ss -tlnp | grep 2375`).
+* **Secure `/etc/docker/daemon.json`:**
+  ```json
+  {
+    "icc": false,
+    "live-restore": true,
+    "userland-proxy": false,
+    "no-new-privileges": true
+  }
+  ```
+* **Podman Note (AlmaLinux/Fedora):** Check rootless containers owned by
+  individual users (`sudo -u <user> podman ps -a`), as `sudo podman ps -a`
+  only shows root's containers!
+
+::: {.callout-important title="National Finals Depth"}
+Docker bypasses `ufw` by default! When a container publishes `-p 8080:80`,
+Docker injects `iptables`/`nftables` `FORWARD` and `NAT` rules directly into
+the kernel that expose port `8080` to the whole network even if `ufw` denies
+it. Bind internal-only containers explicitly to loopback (`-p 127.0.0.1:8080:80`).
+:::
+
+## Worked Competition Scenario
+
+**Scenario:** A Platinum Ubuntu server lists `bind9`, `postgresql`, and a
+Dockerized internal dashboard as critical services. Auditing reveals:
+1. `named.conf.options` has `allow-transfer { any; };` and `recursion yes;`.
+2. `pg_hba.conf` contains `host all all 0.0.0.0/0 trust`.
+3. `docker inspect` shows an unauthorized container mounting `/:/hostfs` and
+   user `dev1` sitting in the `docker` group.
+
+**Resolution:**
+1. Set `allow-transfer { none; };`, `recursion no;`, and `version "none";`
+   in `/etc/bind/named.conf.options`, test with `sudo named-checkconf`, and
+   restart `bind9`.
+2. Change `pg_hba.conf` to `host all all 127.0.0.1/32 scram-sha-256` (after
+   verifying only local apps connect), reload PostgreSQL, and confirm the
+   dashboard still queries data.
+3. Remove `dev1` from `docker` (`sudo gpasswd -d dev1 docker`), stop and
+   remove the unauthorized container (`sudo docker rm -f <name>`), and verify
+   the required dashboard container remains online.
+
+## Quick-Reference Checklist
+
+- **BIND9:** `recursion no`, `allow-transfer { none; }`, hide `version`,
+  validate with `named-checkconf`.
+- **Postfix/Dovecot:** Block open relay, `disable_vrfy_command = yes`,
+  `disable_plaintext_auth = yes`, `ssl = required`.
+- **Databases:** Replace PostgreSQL `trust` with `scram-sha-256`; enforce
+  Redis `requirepass` + `bind 127.0.0.1`; enable MongoDB `authorization`.
+- **SNMP/Squid/NFS:** Remove `public`/`private` SNMP strings, end Squid with
+  `http_access deny all`, eliminate NFS `no_root_squash` and wildcard writes.
+- **Docker/Podman:** Audit `docker` group, eliminate `--privileged` and
+  `/var/run/docker.sock` mounts, check TCP `2375`, and bind local ports to
+  `127.0.0.1`.
+
+## Review Questions & Drills
+
+1. Why is `allow-transfer { any; };` in BIND9 a major confidentiality flaw?
+2. What does setting `trust` in PostgreSQL's `pg_hba.conf` allow a client to
+   do?
+3. Why is `no_root_squash` in `/etc/exports` considered a direct host
+   privilege-escalation vulnerability?
+4. You enabled `ufw default deny incoming` and only allowed port 22, yet a
+   Docker container mapped with `-p 8080:80` is still reachable from another
+   computer. Why did `ufw` fail to block it?
+5. On AlmaLinux using Podman, why might `sudo podman ps -a` miss a malicious
+   container running under a standard user's account?

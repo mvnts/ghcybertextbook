@@ -77,8 +77,11 @@ Mark advanced hardening, scripting, or live-defense techniques aimed at Semifina
 
 | Term | Standard Definition / Usage Note |
 | :--- | :--- |
+| **Access Control List (ACL)** | The list of entries on a file, folder, share, or registry key that grants or denies permissions to specific users and groups. |
 | **Attack Surface** | The total sum of exposed ports, services, accounts, and software where an attacker could enter a system. |
 | **Critical Service** | A required application or network service specified in the image README that must remain functional while hardening. |
 | **Principle of Least Privilege** | Granting users and processes only the minimum permissions required to perform their jobs. |
 | **README** | The scenario brief on the desktop of every CyberPatriot image defining authorized users, administrators, and critical services. |
 | **Scoring Engine** | The background service that periodically checks the VM for resolved vulnerabilities and updates the desktop Scoring Report. |
+| **Security Identifier (SID)** | The unique ID Windows uses for every account and group. Permissions and memberships are stored against the SID, not the name. |
+| **User Account Control (UAC)** | The Windows feature that runs administrators with a filtered token until they approve an elevation prompt. |

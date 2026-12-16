@@ -1,8 +1,14 @@
 # Maddoc of Wisdom
 
+[![Build Textbook PDF](https://github.com/mvnts/ghcybertextbook/actions/workflows/build-pdf.yml/badge.svg)](https://github.com/mvnts/ghcybertextbook/actions/workflows/build-pdf.yml)
+
 A defensive cybersecurity textbook for AFA CyberPatriot competitors, from a first practice image up to National Finals. It covers Windows and Linux hardening, Cisco networking, forensics, and live defense against a red team. The book is written in [Quarto](https://quarto.org) and builds to a single PDF.
 
 The scope is defensive only. CyberPatriot is a defense competition, so the book teaches hardening, auditing, forensics, and network security, and never offensive techniques.
+
+## Authors
+
+Maddox Sanoy, Gevorg Marutyan, and Aarav Arora.
 
 ## Get the PDF
 
@@ -64,3 +70,5 @@ To change a diagram, edit `figures/src/make_figures.py` or the `.dot` file next 
 ## License
 
 The book is licensed under [Creative Commons Attribution 4.0 International](LICENSE) (CC BY 4.0). You can share and adapt it for any purpose, including commercially, as long as you credit the authors and link to the license.
+
+To credit it, use: *Maddoc of Wisdom* by Maddox Sanoy, Gevorg Marutyan, and Aarav Arora, licensed under CC BY 4.0.

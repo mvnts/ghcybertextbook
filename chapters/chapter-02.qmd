@@ -1,0 +1,90 @@
+# Core Cybersecurity Principles {#sec-core-principles}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Apply the **CIA Triad** to evaluate real-world and competition security trade-offs.
+- Explain and enforce the **Principle of Least Privilege** and **Defense in Depth**.
+- Distinguish between **Identification**, **Authentication**, **Authorization**, and **Accounting** (AAA).
+- Identify how hashing, symmetric encryption, and asymmetric encryption protect data.
+- Translate a CyberPatriot **README** into a concrete hardening plan.
+:::
+
+## The CIA Triad {#sec-cia-triad}
+
+Every cybersecurity decision—whether hardening an Ubuntu server or configuring a Cisco switch—exists to protect three core properties known as the **CIA Triad**:
+
+| Property | Definition | CyberPatriot Example |
+| :--- | :--- | :--- |
+| **Confidentiality** | Ensuring sensitive data is only accessible to authorized people. | Setting strict permissions on `/etc/shadow`, encrypting SSH traffic, and removing unauthorized users. |
+| **Integrity** | Ensuring data and systems are not altered without authorization. | Enabling file auditing, patching vulnerable software, and verifying checksums. |
+| **Availability** | Ensuring authorized users can access systems and services reliably. | Keeping required Apache, IIS, DNS, or SMB critical services running while hardening the host. |
+
+Notice that security is always a balance. Unplugging a server guarantees 100% Confidentiality, but destroys Availability. In CyberPatriot, maximizing Confidentiality and Integrity *while preserving Availability* is the entire game.
+
+## Principle of Least Privilege & Defense in Depth
+
+Two architectural principles guide every hardening checklist in this book:
+
+* **Principle of Least Privilege:** Every user, service, and program should have only the minimum permissions necessary to perform its job—and nothing more. If an employee only needs to edit documents, they should be a standard user, never a local Administrator or member of the Linux `sudo` group.
+* **Defense in Depth:** Never rely on a single security control. Layer multiple independent defenses so that if one fails, another stops the attacker. For example, to protect an SSH server, you combine a firewall (restricting who can reach port 22), SSH configuration (disabling root login), strong password/key authentication, and account lockout policies.
+
+::: {.callout-tip title="Competition Pro Tip"}
+When you are stuck in a round and unsure where remaining points are hiding, think in **Defense in Depth** layers: Network (firewall/ports) $\rightarrow$ Host (OS updates/services) $\rightarrow$ Identity (users/passwords/groups) $\rightarrow$ Data (file permissions/shares) $\rightarrow$ Monitoring (auditing/logs).
+:::
+
+## Identity & Access: The AAA Framework
+
+Securing accounts requires understanding four distinct steps called **AAA** (plus Identification):
+
+1. **Identification:** Claiming an identity (typing your username, such as `jdoe`).
+2. **Authentication:** Proving you are who you claim to be using something you know (password), something you have (security key), or something you are (biometrics).
+3. **Authorization:** Determining what that authenticated user is allowed to do (e.g., standard user vs. Administrator, or read-only vs. read-write NTFS/POSIX permissions).
+4. **Accounting (Auditing):** Logging what the user actually did (Windows Event Viewer logs or `/var/log/auth.log`) so defenders can investigate incidents.
+
+## Cryptography Basics for Defenders
+
+You do not need advanced mathematics to use cryptography effectively in CyberPatriot, but you must know the difference between three fundamental tools:
+
+* **Hashing (Integrity):** A one-way mathematical function (like **SHA-256**) that turns any file or password into a fixed-length fingerprint. You cannot reverse a hash to recover the original data, and changing a single character completely changes the hash. Operating systems store password hashes rather than plaintext passwords.
+* **Symmetric Encryption (Speed & Confidentiality):** Uses the **same secret key** to encrypt and decrypt data (e.g., **AES-256**). It is very fast and ideal for encrypting hard drives or bulk network traffic once a shared key is established.
+* **Asymmetric Encryption (Key Exchange & Identity):** Uses a mathematically linked **key pair**—a **public key** you can share freely and a **private key** you keep secret (e.g., **RSA**, **ECDSA**). Protocols like **HTTPS (TLS)** and **SSH** use asymmetric cryptography to verify identity and safely negotiate a symmetric session key.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Watch out for deprecated, weak cryptography in upper rounds—such as **Telnet** (plaintext), **FTP** without TLS, **SMBv1**, **SSLv3**, or **MD5/SHA-1** where stronger options are required. Always check the README before disabling a legacy protocol to ensure no critical service depends on it.
+:::
+
+## Attack Surface Reduction
+
+Your **Attack Surface** is the sum of every exposed port, running network service, installed application, and active user account on a machine. Every unnecessary program or open port is an extra door an attacker can try.
+
+Reducing the attack surface means:
+* Removing unauthorized or prohibited software (hacking tools, unauthorized games, peer-to-peer clients, or unapproved servers).
+* Stopping and disabling unneeded network daemons (e.g., disabling a rogue `vsftpd` or `telnet` service not listed in the README).
+* Enabling host-based firewalls (`Windows Defender Firewall` or Linux `ufw`) to block unsolicited inbound traffic by default.
+
+## Worked Competition Scenario
+
+**Scenario:** You read the following excerpt from a Round 2 Ubuntu **README**:
+
+> *"This workstation belongs to Orbit Labs. Authorized Administrators: `elena` (you), `marcus`. Authorized Standard Users: `priya`, `david`. Critical Services: SSH (for remote administration) and Apache2 (internal company wiki). No media files or hacking tools are permitted."*
+
+**Translating the README into a Security Plan:**
+1. **Authorization (Least Privilege):** Verify `elena` and `marcus` are in the `sudo` group, and confirm `priya` and `david` are *not* in `sudo`. Remove any unlisted human accounts (after finishing Forensics Questions).
+2. **Availability (Critical Services):** Keep `ssh` and `apache2` running and explicitly allow ports `22/tcp` and `80/tcp` (or `443/tcp`) through `ufw` before enabling the firewall.
+3. **Attack Surface Reduction:** Remove any other listening services (like `vsftpd`, `samba`, or `netcat` listeners), delete prohibited `.mp3`/`.mp4` files in user home directories, and uninstall unauthorized tools like `john` or `hydra`.
+
+## Quick-Reference Checklist
+
+- Balance **Confidentiality**, **Integrity**, and **Availability** on every change.
+- Enforce **Least Privilege**: remove unnecessary Admin/`sudo` rights from standard users.
+- Apply **Defense in Depth** across firewall, OS updates, accounts, permissions, and auditing.
+- Replace plaintext protocols (`telnet`, unencrypted `ftp`) with encrypted equivalents (`ssh`, `sftp`) when permitted by the README.
+- Shrink the **Attack Surface** by removing prohibited software and disabling unneeded services.
+
+## Review Questions & Drills
+
+1. A teammate sets `ufw default deny incoming` and enables the firewall without adding an allow rule for Apache, causing the company website to go offline. Which leg of the **CIA Triad** was violated?
+2. Explain the difference between **Authentication** and **Authorization** using a Windows user account as an example.
+3. Why do modern operating systems store password **hashes** instead of encrypting passwords with a symmetric key?
+4. Give two examples of how **Defense in Depth** protects a Windows Server running Remote Desktop Protocol (RDP).
+5. Why is removing an unused, outdated web server an example of **Attack Surface** reduction even if it has no known malware on it?

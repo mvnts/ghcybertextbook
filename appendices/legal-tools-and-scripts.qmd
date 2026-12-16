@@ -611,6 +611,126 @@ by the NFC rules packet.
 
 ---
 
+## Public Blue-Team Scripts (Online Rounds & Training Only) {#sec-public-scripts}
+
+Beyond standalone binaries, several respected, general-purpose open-source
+blue-team script repositories exist for Windows and Linux system
+administrators. Used carefully in **read-only audit mode**, they catch
+subtle CIS Benchmark, DISA STIG, Active Directory, and event-log findings
+that manual checks often miss.
+
+::: {.callout-warning title="Strict CyberPatriot Rules Warning"}
+- **National Finals Ban:** Pre-written scripts of *any* kind—including the
+  public projects below—are **strictly prohibited** at the National Finals
+  Competition, whether downloaded, stored on USB, or printed on paper. Use
+  them during **Online Rounds** (at your own risk) and during practice to
+  memorize what they inspect.
+- **No CyberPatriot-Specific Sites or Cross-Team Sharing:** Only use
+  general-purpose public IT/security projects. Never download scripts from
+  sites or repositories created specifically for CyberPatriot, never use
+  AI-generated scripts during a round, and never share scripts with other
+  teams (even within the same school).
+- **No Offensive Enumeration Tools:** Skip pentest scripts such as
+  `LinPEAS` or `WinPEAS` during official rounds. CyberPatriot is strictly
+  defensive, and offensive tooling risks Unwanted Software penalties or
+  antivirus interference.
+:::
+
+### Public Windows Blue-Team Scripts
+
+| Script / Project | What It Audits | Safe Competition Usage |
+| :--- | :--- | :--- |
+| **HardeningKitty** (`scipag/HardeningKitty`) | Windows Registry, Local/Group Policy, and OS settings against Microsoft Security Baselines and CIS Benchmarks. | Run `-Mode Audit` only to generate a CSV gap report. **Never** run `-Mode HailMary` blindly—it can break critical services. |
+| **DeepBlueCLI** (`sans-blue-team/DeepBlueCLI`) | Live or exported `.evtx` logs (`Security`, `System`, `PowerShell`) for brute force, rogue admins, new services, and Base64 payloads. | Run immediately on `Security` and `System` logs to speed up log-based Forensics Questions and spot active backdoors. |
+| **WELA** (`Yamato-Security/WELA`) | Advanced Audit Policy subcategories, IIS logging, SACLs, and log retention sizes against DFIR standards. | Run `audit-settings` to spot missing Windows Audit Policy subcategories in seconds. |
+| **Microsoft Security Baselines** (Security Compliance Toolkit) | Official Microsoft GPO backups, `LGPO.exe`, and `PolicyAnalyzer` for Windows 10/11 and Windows Server. | Compare your VM's current policies inside `PolicyAnalyzer` instead of blindly importing a full baseline GPO. |
+| **PingCastle** *(Community Edition)* | Active Directory health: Kerberos delegation, stale Domain Admins, weak trusts, and domain policy gaps. | Run on upper-round Windows Server Domain Controllers to produce a prioritized HTML AD risk report. |
+
+#### Safe Read-Only Windows Audit Commands
+
+Stage downloads in one temporary folder (`C:\Temp\audit`), run audit-only
+checks, and review every finding against the README before making changes:
+
+```powershell
+# 1. HardeningKitty: read-only CIS / Microsoft baseline audit (CSV report)
+Set-Location C:\Temp\audit\HardeningKitty
+Import-Module .\HardeningKitty.psm1
+Invoke-HardeningKitty -Mode Audit -Log -Report
+
+# 2. DeepBlueCLI: hunt Security, System, and PowerShell logs for attacks
+Set-Location C:\Temp\audit\DeepBlueCLI
+.\DeepBlue.ps1 -log security
+.\DeepBlue.ps1 -log system
+.\DeepBlue.ps1 -log powershell
+
+# 3. WELA: verify Windows Advanced Audit Policy & logging configuration
+Set-Location C:\Temp\audit\WELA
+.\WELA.ps1 audit-settings
+
+# 4. Clean up temporary audit folder before finishing the round
+Set-Location C:\
+Remove-Item -Path "C:\Temp\audit" -Recurse -Force
+```
+
+---
+
+### Public Linux Blue-Team Scripts
+
+| Script / Project | What It Audits | Safe Competition Usage |
+| :--- | :--- | :--- |
+| **ComplianceAsCode / OpenSCAP** (`scap-security-guide`) | CIS Level 1/2 and DISA STIG compliance across Ubuntu, Debian, and AlmaLinux/RHEL. | Run read-only `oscap xccdf eval` for an HTML report. Inspect fixes individually—never run blind `--remediate`. |
+| **`ssh-audit`** (`jtesta/ssh-audit`) & **`ssh-audit-kit`** | OpenSSH `sshd_config`, `.d/` drop-ins, weak ciphers/MACs/KEX algorithms, and SSH CVEs. | Run against `localhost` to catch weak crypto beyond `PermitRootLogin` while respecting README auth rules. |
+| **`konstruktoid/hardening`** | Modular Ubuntu/Debian `systemd` scripts covering `sysctl`, PAM, `login.defs`, `sshd`, `auditd`, and AppArmor. | **Training reference only.** Do not execute the full suite on a scored VM—it overwrites configs and breaks services. |
+| **DevSec Hardening Framework** (`dev-sec/linux-baseline`) | Enterprise baselines for Linux OS, SSH, Apache, Nginx, and MySQL/PostgreSQL. | Use as a checklist reference for Semifinals/Finals server roles rather than running automated playbooks blindly. |
+| **Ubuntu Security Guide (`usg`)** | Canonical's official CIS/DISA-STIG auditor for Ubuntu LTS (requires Ubuntu Pro in labs). | Great for lab practice to learn exact Ubuntu CIS checks; always review findings before applying fixes. |
+
+#### Safe Read-Only Linux Audit Commands
+
+Keep downloaded scripts inside `/tmp/audit` and remove temporary packages
+or files when your audit is done:
+
+```bash
+# Create an isolated temporary workspace
+mkdir -p /tmp/audit && cd /tmp/audit
+
+# 1. OpenSCAP: list installed SCAP datastreams, then run a read-only audit
+ls /usr/share/xml/scap/ssg/content/
+sudo oscap xccdf eval \
+  --profile xccdf_org.ssgproject.content_profile_cis_level1_server \
+  --report /tmp/audit/oscap-report.html \
+  /usr/share/xml/scap/ssg/content/ssg-ubuntu2204-ds.xml
+
+# 2. ssh-audit: check live OpenSSH crypto, key exchange, and config posture
+ssh-audit localhost
+# Or if running directly from a cloned Python copy:
+python3 /tmp/audit/ssh-audit/ssh-audit.py localhost
+
+# 3. Clean up temporary scripts and reports before finishing the round
+cd ~ && rm -rf /tmp/audit
+```
+
+### Three Rules for Safe Public Script Usage
+
+1. **Audit First, Fix Deliberately:** Automated remediation modes
+   (`HardeningKitty -Mode HailMary`, `oscap --remediate`, or full
+   `konstruktoid/hardening` runs) assume a locked-down corporate server and
+   will disable FTP, Samba, SSH password logins, or accounts marked
+   **Critical** in your README.
+2. **Stage in One Temp Folder & Clean Up:** Keep all downloaded scripts and
+   HTML/CSV reports inside `C:\Temp\audit` or `/tmp/audit` and delete the
+   folder cleanly after applying fixes so no stray scripts remain on disk.
+3. **Train to Outgrow Them:** Read the HTML/CSV reports these scripts
+   produce during practice rounds so you learn *which* Registry keys,
+   `sysctl` parameters, and Event IDs matter—and can check them natively
+   from memory at the National Finals.
+
+::: {.callout-tip title="Competition Pro Tip"}
+During practice rounds, run **HardeningKitty (`-Mode Audit`)** on Windows
+or **OpenSCAP / `ssh-audit`** on Linux *after* you think you have finished
+hardening the VM. Every legitimate failure left in the report shows you a
+gap to add to your team's manual Finals checklist.
+:::
+
 ## Online-Round Read-Only Audit Blueprints vs. Finals Live One-Liners {#sec-scripting-guide}
 
 ### Online Rounds Only: Audit-First Script Philosophy

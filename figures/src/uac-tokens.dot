@@ -1,0 +1,26 @@
+digraph uac {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.4, ranksep=0.35, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  logon [label="Administrator\nsigns in", shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  subgraph cluster_tokens {
+    label="Windows creates two access tokens"; labelloc=b; fontsize=9; fontcolor="#6B7280"; color="#D1D5DB"; style="rounded";
+    filtered [label=<<b>Filtered token</b><br/>Administrators group set to deny-only,<br/>admin privileges removed>, shape=box, style="rounded,filled", fillcolor="#C9D9EA"];
+    full     [label=<<b>Full token</b><br/>Administrators group active,<br/>all admin privileges>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  }
+
+  explorer [label="Desktop, Explorer, and\nevery program by default", shape=box, style="rounded,filled", fillcolor="#F9FAFB"];
+  prompt   [label=<<b>UAC prompt</b><br/>on the secure desktop>, shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  elevated [label="Elevated program\n(Run as administrator)", shape=box, style="rounded,filled", fillcolor="#F9FAFB"];
+  denied   [label="Program does not\nget admin rights", shape=box, style="rounded,filled", fillcolor="#F9FAFB"];
+
+  logon -> filtered;
+  logon -> full;
+  filtered -> explorer;
+  explorer -> prompt [label=" program asks\n for admin rights"];
+  prompt -> elevated [label=" Yes"];
+  prompt -> denied   [label=" No"];
+  full -> elevated [style=dashed, label=" only after\n approval"];
+}

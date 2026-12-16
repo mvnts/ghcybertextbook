@@ -175,4 +175,7 @@ if __name__ == "__main__":
     permission_anatomy()
     graphviz("decode-decision-tree")
     graphviz("service-triage")
+    graphviz("windows-account-audit")
+    graphviz("uac-tokens")
+    graphviz("share-ntfs-access")
     print("Figures written to", OUT)

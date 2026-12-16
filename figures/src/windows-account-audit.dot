@@ -1,0 +1,30 @@
+digraph audit {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.34, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  start [label=<For each account in<br/><font face="DejaVu Sans Mono" point-size="9">Get-LocalUser</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  q0 [label="Built-in account?\n(Administrator, Guest,\nDefaultAccount, WDAGUtilityAccount)", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q1 [label="Listed in the\nREADME?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q2 [label="Listed as an\nadministrator?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+
+  builtin [label="Never delete.\nDisable Guest. Leave the built-in\nAdministrator as the README requires.", shape=box, style="rounded,filled", fillcolor="#2A7F8E", fontcolor="white", color="#2A7F8E"];
+  remove  [label="Answer Forensics Questions first,\nthen delete the account\n(or disable it if unsure)", shape=box, style="rounded,filled", fillcolor="#B45309", fontcolor="white", color="#B45309"];
+  admin   [label="Must be in Administrators", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  std     [label="Must NOT be in Administrators\n(or any privileged group)", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  pw      [label="Then check the password:\nrequired, not blank, not weak,\nexpires normally", shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  start -> q0;
+  q0 -> builtin [label=" yes"];
+  q0 -> q1      [label=" no"];
+  q1 -> remove  [label=" no"];
+  q1 -> q2      [label=" yes"];
+  q2 -> admin   [label=" yes"];
+  q2 -> std     [label=" no"];
+  admin -> pw;
+  std -> pw;
+
+  {rank=same; q0; builtin}
+  {rank=same; q1; remove}
+}

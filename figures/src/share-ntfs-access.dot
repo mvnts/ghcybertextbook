@@ -1,0 +1,18 @@
+digraph access {
+  graph [rankdir=LR, fontname="DejaVu Sans", nodesep=0.35, ranksep=0.45, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  net   [label=<<b>Over the network</b><br/><font face="DejaVu Sans Mono" point-size="9">\\FILESRV\Finance</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  local [label=<<b>Signed in locally</b><br/><font face="DejaVu Sans Mono" point-size="9">D:\Finance</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+
+  share [label=<<b>Share permission</b><br/>Read>, shape=box, style="rounded,filled", fillcolor="#F3E9D8"];
+  ntfs1 [label=<<b>NTFS permission</b><br/>Modify>, shape=box, style="rounded,filled", fillcolor="#C9D9EA"];
+  ntfs2 [label=<<b>NTFS permission</b><br/>Modify>, shape=box, style="rounded,filled", fillcolor="#C9D9EA"];
+
+  r1 [label=<<b>Effective: Read</b><br/>the more restrictive wins>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  r2 [label=<<b>Effective: Modify</b><br/>share permissions do not apply>, shape=box, style="rounded,filled", fillcolor="#2A7F8E", fontcolor="white", color="#2A7F8E"];
+
+  net -> share -> ntfs1 -> r1;
+  local -> ntfs2 -> r2;
+}

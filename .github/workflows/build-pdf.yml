@@ -21,7 +21,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+      - name: Compile Graphviz diagrams
+        run: |
+          sudo apt-get update && sudo apt-get install -y graphviz
+          mkdir -p figures
+          for f in figures/src/*.dot; do
+            name=$(basename "$f" .dot)
+            dot -Tpdf "$f" -o "figures/${name}.pdf"
+          done
+          ls -lh figures/*.pdf
+          
       - name: Render PDF
         run: quarto render --to pdf
 

@@ -1,0 +1,101 @@
+digraph CPSSystemOfSystems {
+  graph [
+    rankdir=TB,
+    bgcolor="white",
+    pad="0.25",
+    nodesep="0.40",
+    ranksep="0.55",
+    fontname="DejaVu Sans",
+    fontsize=11,
+    labelloc="t",
+    label="Cyber-Physical System-of-Systems (CPS) Architecture & Audit Vectors"
+  ];
+
+  node [
+    shape=box,
+    style="rounded,filled",
+    fontname="DejaVu Sans",
+    fontsize=9.5,
+    margin="0.14,0.09",
+    penwidth=1.2
+  ];
+
+  edge [
+    color="#475569",
+    penwidth=1.15,
+    arrowsize=0.8,
+    fontname="DejaVu Sans",
+    fontsize=8.5
+  ];
+
+  subgraph cluster_threats {
+    label="Primary Attack & Tampering Vectors";
+    style="rounded,dashed";
+    color="#DC2626";
+    fontcolor="#991B1B";
+    fontsize=9;
+
+    t_update [
+      label="Malicious Firmware\n(*.update / unsigned payload)",
+      fillcolor="#FEF2F2",
+      color="#DC2626"
+    ];
+    t_insider [
+      label="Insider / Weak Auth\n(Hardcoded PIN / weak token RNG)",
+      fillcolor="#FEF2F2",
+      color="#DC2626"
+    ];
+    t_config [
+      label="State & Threshold Tampering\n(Altered XML / JSON / SQLite)",
+      fillcolor="#FEF2F2",
+      color="#DC2626"
+    ];
+  }
+
+  subgraph cluster_devices {
+    label="Device Controllers (Rust / C / Go / Python Binaries)";
+    style="rounded";
+    color="#1D4ED8";
+    fontcolor="#1E3A8A";
+    fontsize=9;
+
+    d_fridge [label="Smart Fridge\n(Temp & Update Parser)", fillcolor="#EFF6FF", color="#2563EB"];
+    d_lock   [label="Smart Lock\n(PIN & Access Auth)",    fillcolor="#EFF6FF", color="#2563EB"];
+    d_therm  [label="Thermostat / Purifier\n(Safety Limits)", fillcolor="#EFF6FF", color="#2563EB"];
+    d_token  [label="Auth Token Service\n(Token Generation)", fillcolor="#EFF6FF", color="#2563EB"];
+  }
+
+  subgraph cluster_stores {
+    label="Shared Embedded Datastores & Golden Backups";
+    style="rounded";
+    color="#047857";
+    fontcolor="#065F46";
+    fontsize=9;
+
+    s_xml  [label="XML Configs\nconfig.xml vs.\nbackup_config.xml", fillcolor="#ECFDF5", color="#059669"];
+    s_json [label="JSON State DBs\nthermostat_db.json vs.\nbackup_thermostat_db.json", fillcolor="#ECFDF5", color="#059669"];
+    s_sql  [label="SQLite DB\nlock.db\n(PINs, logs, roles)", fillcolor="#ECFDF5", color="#059669"];
+  }
+
+  audit [
+    label="Blue-Team 4-Phase Verification\n1. Inventory  |  2. Diff Golden Backups (diff/jq/xmllint)\n3. Audit SQLite & Source Code  |  4. Preserve Physical Safety",
+    fillcolor="#FEF3C7",
+    color="#B45309"
+  ];
+
+  t_update  -> d_fridge [color="#DC2626", style=dashed];
+  t_insider -> d_token  [color="#DC2626", style=dashed];
+  t_insider -> d_lock   [color="#DC2626", style=dashed];
+  t_config  -> s_xml    [color="#DC2626", style=dashed];
+  t_config  -> s_json   [color="#DC2626", style=dashed];
+
+  d_fridge -> s_xml;
+  d_therm  -> s_xml;
+  d_therm  -> s_json;
+  d_lock   -> s_sql;
+  d_token  -> d_lock [label="auth"];
+
+  s_xml  -> audit;
+  s_json -> audit;
+  s_sql  -> audit;
+}

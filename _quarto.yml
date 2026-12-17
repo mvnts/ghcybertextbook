@@ -24,8 +24,9 @@ book:
         - chapters/linux/enterprise-services-containers.qmd
         - chapters/linux/mac-boot-audit-crypto.qmd
         - chapters/linux/troubleshooting-recovery.qmd
-    - part: "Part V: National Finals & Anti-Red-Team Defense"
+    - part: "Part V: Semifinals Specialty Challenges, National Finals & Live Defense"
       chapters:
+        - chapters/nationals/semifinals-misc-challenges.qmd
         - chapters/nationals/forensics-mastery.qmd
         - chapters/nationals/anti-red-team-defense.qmd
 

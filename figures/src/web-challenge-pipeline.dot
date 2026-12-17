@@ -1,0 +1,85 @@
+digraph WebChallengePipeline {
+  graph [
+    rankdir=LR,
+    bgcolor="white",
+    pad="0.25",
+    nodesep="0.45",
+    ranksep="0.55",
+    fontname="DejaVu Sans",
+    fontsize=11,
+    labelloc="t",
+    label="CyberPatriot Web-Based Challenge Execution Pipeline"
+  ];
+
+  node [
+    shape=box,
+    style="rounded,filled",
+    fontname="DejaVu Sans",
+    fontsize=9.5,
+    margin="0.16,0.10",
+    penwidth=1.2
+  ];
+
+  edge [
+    color="#475569",
+    penwidth=1.2,
+    arrowsize=0.8,
+    fontname="DejaVu Sans",
+    fontsize=8.5
+  ];
+
+  ingest [
+    label="1. Triage & Download\nRead prompt & attempt cap\nSave file1..N locally",
+    fillcolor="#EFF6FF",
+    color="#1D4ED8"
+  ];
+
+  subgraph cluster_analyze {
+    label="2. Automated Local Analysis (No Manual Copy-Paste)";
+    style="rounded,dashed";
+    color="#64748B";
+    fontcolor="#334155";
+    fontsize=9;
+
+    hashes [
+      label="File Integrity & Hashes\nExact byte len (not disk size)\nCRC32 (:08X), MD5, SHA-256",
+      fillcolor="#F8FAFC",
+      color="#334155"
+    ];
+
+    binary [
+      label="Binary & Disk Parsing\nMBR 0x1BE little-endian LBA\nMagic bytes & Shannon entropy",
+      fillcolor="#F8FAFC",
+      color="#334155"
+    ];
+
+    audit [
+      label="Structured Data Audit\nPassword policy checks\nCSV / JSON / log parsing",
+      fillcolor="#F8FAFC",
+      color="#334155"
+    ];
+  }
+
+  lint [
+    label="3. Local Schema Lint\nTeam ID on line 1\nExact delimiters & hex case\nCheck row count & sort order",
+    fillcolor="#FEF3C7",
+    color="#B45309"
+  ];
+
+  submit [
+    label="4. Upload & Verify\nSubmit within attempt cap\nConfirm score; diff errors\nif partial credit",
+    fillcolor="#ECFDF5",
+    color="#047857"
+  ];
+
+  ingest -> hashes;
+  ingest -> binary;
+  ingest -> audit;
+
+  hashes -> lint;
+  binary -> lint;
+  audit -> lint;
+
+  lint -> submit [label="Pass"];
+  submit -> lint [label="Partial score\n(fix & retry)", style=dashed, color="#B45309"];
+}

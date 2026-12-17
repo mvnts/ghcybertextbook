@@ -1,1 +1,478 @@
+# Semifinals Specialty Challenges: Web-Based & Cyber-Physical Systems {#sec-semis-misc}
 
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+- Allocate team time and manage strict submission attempt limits on the
+  **CyberPatriot Web-Based Challenge**.
+- Automate exact byte-size measurement, **CRC32**, **MD5**, **SHA-256**,
+  and **Shannon entropy** calculations without falling for Windows
+  "Size on disk" or manual copy-paste errors.
+- Decode raw 512-byte **Master Boot Record (MBR)** hex dumps, little-endian
+  LBA offsets, and partition sizes by hand or script.
+- Apply the **4-Phase Product Security Engineering** methodology to
+  **Cyber-Physical Systems (CPS)** and Boeing-style multi-device challenges.
+- Audit embedded XML, JSON, SQLite, firmware `.update`, and unfamiliar
+  device controller code (Rust, C, Go) while preserving physical safety.
+:::
+
+## Semifinals Scoring Math & Team Delegation {#sec-semis-strategy}
+
+In **Platinum Tier Semifinals** (and **Gold Tier** where applicable), OS
+images alone no longer decide who advances to the National Finals. A typical
+Semifinals round combines three operating system images, a heavy **Cisco
+Networking Challenge**, and the **80-point Web-Based Challenge**—meaning the
+Web-Based Challenge alone can swing a team's national ranking by dozens of
+places.
+
+Treat specialty challenges with the same operational discipline as your OS
+images:
+
+1. **Assign One Dedicated Owner Early (Minutes 0–45):** Do not wait until
+   the final 30 minutes of a 4-hour round to open the Web-Based Challenge
+   portal. Have your Cisco specialist (or a designated forensics/scripting
+   teammate) read the prompt, download all attachments, and lock in full
+   credit early while the rest of the team secures OS images.
+2. **Respect Hard Submission Caps:** Web-Based Challenges enforce strict
+   upload limits (for example, a maximum of **12 scored attempts**). Never
+   upload "guess" files to debug syntax—validate your schema locally first.
+3. **Why Historical Boeing CPS Skills Still Matter:** From CyberPatriot 14
+   through 17, Platinum Semifinals and Finals also featured the **Boeing
+   Cyber-Physical Systems (CPS)** challenge, tasking teams as product
+   security engineers defending simulated operational technology (OT) and
+   flight-tracking "systems of systems." Even when individual sponsor
+   challenges rotate out of the Rules Book, CPS problem-solving—diffing
+   device configs, auditing embedded SQLite/JSON/XML datastores, verifying
+   firmware updates, and reading unfamiliar compiled-language source code—
+   transfers directly to National Finals injects, community practice
+   suites, and real-world IoT/OT defense.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Never paste untrusted attachment binaries into online web calculators or
+upload competition files to external websites. Every calculation in this
+chapter runs 100% locally using built-in **PowerShell**, **Python**, or
+standard Linux CLI tools.
+:::
+
+---
+
+## Mastering the CyberPatriot Web-Based Challenge {#sec-web-challenge}
+
+Web-Based Challenges deliver a scenario brief, downloadable attachments
+(such as `file1.bin` through `file5.bin`, raw disk sectors, or password
+datasets), and a strict plain-text or CSV upload specification.
+
+![Web-Based Challenge Verification Pipeline](../../figures/web-challenge-pipeline.pdf){#fig-web-pipeline}
+
+### 1. File Integrity, Exact Byte Sizes & Multi-Algorithm Hashing
+
+File-hash challenges ask you to download multiple binary attachments and
+report each file's **exact size in bytes**, **CRC32 checksum (hex)**,
+**MD5 hash (hex)**, and **SHA-256 hash (hex)** formatted with your Team ID
+on line 1 and comma-separated values per file.
+
+#### Two Classic Traps That Cost Points
+* **The Windows "Size on disk" Trap:** File Explorer's Properties window
+  displays both *Size* and *Size on disk* (rounded up to NTFS 4 KB cluster
+  boundaries). Always use exact byte length (`(Get-Item).Length` in
+  PowerShell, `stat -c %s` on Linux, or `os.path.getsize()` in Python).
+* **Manual Clipboard Errors:** Copying 20 separate hashes one-by-one into
+  Notepad almost guarantees a swapped line, trailing space, or missing
+  leading zero on an 8-character CRC32 string (e.g., `062606A3` must keep
+  its leading `0` via format specifier `X8` / `08X`).
+
+#### Automated Bulk Generator (Windows PowerShell)
+Instead of copying one value at a time, generate the entire formatted
+submission file in one clean pass and inspect it before uploading:
+
+```powershell
+# Bulk Web Challenge File-Hash Generator (PowerShell)
+$TeamId = "18-0000"
+$Folder = "$env:USERPROFILE\Downloads"
+$OutFile = "$Folder\$TeamId.txt"
+
+$crcCode = @'
+using System;
+using System.IO;
+public class Crc32Util {
+    public static string Compute(string path) {
+        uint crc = 0xFFFFFFFF;
+        uint[] tbl = new uint[256];
+        for (uint i = 0; i < 256; i++) {
+            uint t = i;
+            for (int j = 0; j < 8; j++)
+                t = ((t & 1) == 1) ? ((t >> 1) ^ 0xEDB88320) : (t >> 1);
+            tbl[i] = t;
+        }
+        foreach (byte b in File.ReadAllBytes(path))
+            crc = (crc >> 8) ^ tbl[(crc ^ b) & 0xFF];
+        return (~crc).ToString("X8");
+    }
+}
+'@
+if (-not ([System.Management.Automation.PSTypeName]'Crc32Util').Type) {
+    Add-Type -TypeDefinition $crcCode -Language CSharp
+}
+
+$lines = @($TeamId)
+Get-ChildItem "$Folder\file*.bin" | Sort-Object Name | ForEach-Object {
+    $size = $_.Length
+    $crc  = [Crc32Util]::Compute($_.FullName)
+    $md5  = (Get-FileHash $_.FullName -Algorithm MD5).Hash
+    $sha  = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+    $lines += "$($_.Name),$size,$crc,$md5,$sha"
+}
+$lines | Set-Content -Path $OutFile -Encoding ASCII
+Get-Content $OutFile
+```
+
+#### Automated Bulk Generator (Cross-Platform Python 3)
+If Python 3 is available on your host or Linux VM, the exact same output
+takes 12 lines with zero C# compilation:
+
+```python
+import glob, hashlib, os, zlib
+
+TEAM_ID = "18-0000"
+rows = [TEAM_ID]
+
+for path in sorted(glob.glob("file*.bin")):
+    data = open(path, "rb").read()
+    size = len(data)
+    crc  = f"{zlib.crc32(data) & 0xFFFFFFFF:08X}"
+    md5  = hashlib.md5(data).hexdigest().upper()
+    sha  = hashlib.sha256(data).hexdigest().upper()
+    rows.append(f"{os.path.basename(path)},{size},{crc},{md5},{sha}")
+
+open(f"{TEAM_ID}.txt", "w", newline="\n").write("\n".join(rows) + "\n")
+print("\n".join(rows))
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+Before uploading, double-check the prompt's **hex casing** (uppercase vs.
+lowercase), **filename sort order** (`file1.bin` through `file5.bin`, not
+`file10.bin` before `file2.bin`), **delimiter** (comma with no spaces), and
+**line endings**. If your score returns partial credit (e.g., 60/80), check
+which exact column failed—most often a stripped leading zero in CRC32 or
+using Size on Disk instead of raw bytes.
+:::
+
+---
+
+### 2. Low-Level Disk & Master Boot Record (MBR) Analysis
+
+Another recurring Web-Based Challenge domain tests whether you can parse a
+raw **512-byte Master Boot Record (MBR)** hex dump to identify active
+partitions, filesystem types, starting sectors, and partition sizes.
+
+#### Anatomy of a 512-Byte MBR
+
+| Byte Offset (Hex) | Size | Structure |
+| :--- | :--- | :--- |
+| `0x000` – `0x1BD` | 446 bytes | Bootstrap executable code |
+| `0x1BE` – `0x1CD` | 16 bytes | **Partition Entry 1** |
+| `0x1CE` – `0x1DD` | 16 bytes | **Partition Entry 2** |
+| `0x1DE` – `0x1ED` | 16 bytes | **Partition Entry 3** |
+| `0x1EE` – `0x1FD` | 16 bytes | **Partition Entry 4** |
+| `0x1FE` – `0x1FF` | 2 bytes | Boot signature (`55 AA`) |
+
+Inside each **16-byte partition entry**, four fields matter most:
+
+| Entry Offset | Length | Field | Notes |
+| :--- | :--- | :--- | :--- |
+| Byte `0` | 1 byte | Boot / Status Flag | `0x80` = Bootable (Active); `0x00` = Inactive |
+| Byte `4` | 1 byte | Partition Type ID | `0x07` NTFS/exFAT, `0x0B`/`0x0C` FAT32, `0x82` Linux swap, `0x83` Linux native, `0xEE` GPT protective |
+| Bytes `8–11` | 4 bytes | **Starting LBA** | **Little-Endian** 32-bit unsigned integer |
+| Bytes `12–15` | 4 bytes | **Sector Count** | **Little-Endian** 32-bit unsigned integer |
+
+#### Worked Hex Example (Little-Endian Conversion)
+Suppose Partition Entry 1 (`0x1BE`–`0x1CD`) reads:
+
+```text
+80 20 21 00 83 FE FF FF 00 08 00 00 00 20 03 00
+```
+
+1. **Boot Flag (Byte 0):** `0x80` $\rightarrow$ **Active / Bootable**.
+2. **Partition Type (Byte 4):** `0x83` $\rightarrow$ **Linux native** (ext2/3/4).
+3. **Starting LBA (Bytes 8–11):** `00 08 00 00`. Reverse the byte order for
+   little-endian: `0x00000800` = $8 \times 256 = \mathbf{2,048}$ sectors
+   (starting byte offset: $2,048 \times 512 = 1,048,576\text{ bytes} = 1\text{ MiB}$).
+4. **Total Sectors (Bytes 12–15):** `00 20 03 00`. Reverse the byte order:
+   `0x00032000` = $(3 \times 65,536) + (2 \times 4,096) = \mathbf{204,800}$
+   sectors.
+5. **Partition Size & End Sector:**
+   * Size in bytes: $204,800 \times 512 = \mathbf{104,857,600\text{ bytes}}$
+     ($100\text{ MiB}$).
+   * Ending LBA: $2,048 + 204,800 - 1 = \mathbf{206,847}$.
+
+#### Instant Python MBR Parser
+```python
+import struct
+
+mbr = open("mbr.bin", "rb").read(512)
+print("Boot Sig:", mbr[510:512].hex().upper())
+for i in range(4):
+    e = mbr[446 + i*16 : 462 + i*16]
+    boot, ptype = e[0], e[4]
+    lba, count = struct.unpack("<II", e)
+    if ptype != 0:
+        print(f"P{i+1}: Boot=0x{boot:02X} Type=0x{ptype:02X} "
+              f"StartLBA={lba} Sectors={count} Bytes={count*512}")
+```
+
+---
+
+### 3. Shannon Entropy & File Classification
+
+Web challenges and forensics tasks frequently ask you to distinguish
+plaintext, source code, compressed archives, and encrypted/packed blobs
+among unnamed `.bin` files. **Shannon entropy** measures byte randomness
+from `0.0` (every byte identical) to `8.0` (perfectly uniform random
+distribution across all 256 byte values):
+
+$$H = -\sum_{i=0}^{255} p_i \log_2(p_i)$$
+
+| Entropy Range (bits/byte) | Typical File Classification |
+| :--- | :--- |
+| `0.00 – 3.50` | Sparse files, null-padded binaries, repetitive logs |
+| `3.50 – 5.50` | Plaintext English, source code, CSV, XML, JSON |
+| `5.50 – 7.20` | Unpacked compiled executables (PE/ELF), mixed data |
+| `7.50 – 8.00` | Encrypted payloads, compressed archives (`.zip`/`.gz`), packed malware |
+
+```python
+import collections, glob, math
+
+for path in sorted(glob.glob("file*.bin")):
+    data = open(path, "rb").read()
+    counts = collections.Counter(data)
+    n = len(data)
+    ent = -sum((c/n) * math.log2(c/n) for c in counts.values()) if n else 0
+    magic = data[:4].hex().upper()
+    print(f"{path:12s} bytes={n:8d} entropy={ent:.4f} magic={magic}")
+```
+
+---
+
+### 4. Bulk Password Auditing & Structured Data Parsing
+
+When a Web-Based Challenge supplies a CSV or text dump of hundreds of user
+credentials and asks which accounts violate corporate policy (length,
+character classes, dictionary matches, duplicate passwords across users, or
+weak hash formats), never audit it by eye—script the check in Python:
+
+```python
+import collections, csv, re
+
+rows = list(csv.DictReader(open("users.csv")))
+pw_counts = collections.Counter(r["password"] for r in rows)
+
+for r in rows:
+    u, p = r["username"], r["password"]
+    issues = []
+    if len(p) < 12: issues.append("short")
+    if not re.search(r"[A-Z]", p): issues.append("no_upper")
+    if not re.search(r"[a-z]", p): issues.append("no_lower")
+    if not re.search(r"\d", p): issues.append("no_digit")
+    if not re.search(r"[^A-Za-z0-9]", p): issues.append("no_special")
+    if u.lower() in p.lower(): issues.append("contains_user")
+    if pw_counts[p] > 1: issues.append("reused")
+    if issues:
+        print(f"{u}: {','.join(issues)}")
+```
+
+---
+
+## Cyber-Physical Systems (CPS) & Boeing-Style Challenges {#sec-cps-boeing}
+
+Standard CyberPatriot images ask you to harden a general-purpose OS.
+**Boeing-style CPS challenges**—and community practice suites modeled on
+them—place you inside a simulated **system of systems** where software bugs
+directly control physical hardware: flight-tracking pipelines, smart locks,
+HVAC thermostats, air purifiers, lighting controllers, or refrigeration units.
+
+![Cyber-Physical System-of-Systems Architecture and Attack Surface](../../figures/cps-system-of-systems.pdf){#fig-cps-arch}
+
+### The 4-Phase Product Security Engineering Workflow
+
+1. **Phase 1 — Environment Setup & Asset Inventory:** Map every simulated
+   device, executable, shared datastore (`database/`), network socket, and
+   cron/daemon process. Identify which files have **golden backups** (e.g.,
+   `backup_config.xml`, `backup_thermostat_db.json`).
+2. **Phase 2 — Operational & Safety Analysis:** Read the challenge brief to
+   define **physical safety invariants** (for example, refrigerator
+   temperature thresholds, air-purifier modes, door lock default states, or
+   radar telemetry formatting). A fix that secures a config file while
+   breaking the physical controller fails the mission.
+3. **Phase 3 — System Interaction & Threat Analysis:** Trace how devices
+   communicate—shared SQLite databases, JSON state files, XML configs,
+   authentication tokens, and `.update` firmware packages—and hunt for
+   tampered parameters, hardcoded backdoors, or insider sabotage.
+4. **Phase 4 — Hardening & Regression Verification:** Repair configs,
+   databases, and device logic, then test every device's normal operation
+   and verify your answers cleanly before submitting.
+
+### Five Repeatable CPS Vulnerability Patterns
+
+#### Pattern 1: Golden-Backup Diffing (XML & JSON Configs)
+CPS challenges frequently leave clean backup copies alongside tampered live
+configurations. Diffing normalized XML and JSON exposes silent sabotage in
+seconds:
+
+```bash
+# Compare live XML config against a clean backup (ignore whitespace noise)
+xmllint --format backup_config.xml > /tmp/b.xml
+xmllint --format config.xml > /tmp/live.xml
+diff -u /tmp/b.xml /tmp/live.xml
+
+# Compare JSON state databases with sorted keys using jq
+jq -S . backup_thermostat_db.json > /tmp/b.json
+jq -S . thermostat_db.json > /tmp/live.json
+diff -u /tmp/b.json /tmp/live.json
+```
+
+Look for altered numeric safety thresholds, flipped boolean flags
+(`"locked": false`, `<auth_required>false</auth_required>`), injected
+administrative entries, or redirected endpoints.
+
+#### Pattern 2: Auditing Embedded SQLite Device Databases
+Smart locks, access panels, and IoT hubs routinely store PINs, badge IDs,
+and event logs in tiny SQLite files (e.g., `lock.db`):
+
+```bash
+# Inspect schema, tables, and full contents of a device SQLite database
+sqlite3 lock.db ".tables"
+sqlite3 lock.db ".schema"
+sqlite3 lock.db ".dump"
+```
+
+Check for unauthorized user rows, weak/default PINs (`0000`, `1234`),
+plaintext secrets that should be hashed, or tampered access levels.
+
+#### Pattern 3: Firmware & `.update` Package Verification
+IoT/OT devices often apply updates by reading custom `.update` files or XML
+manifests. Always inspect update files *as passive text/bytes* before
+running any device updater:
+
+```bash
+# Inspect update payloads safely without executing them
+file *.update
+cat example.update
+strings test.update
+```
+
+Watch for:
+* Missing checksum or cryptographic signature verification in the device's
+  update parser.
+* Shell metacharacters (`;`, `|`, `` ` ``, `$()`) planted inside filenames
+  or update fields to trigger command injection.
+* Path traversal (`../../etc/...`) attempting to overwrite system configs
+  during an update.
+
+#### Pattern 4: Rapid Triage of Unfamiliar Controller Code (Rust, C, Go)
+Practice CPS suites often ship small, self-contained device controllers
+written in **Rust** (`src/main.rs`), **C**, or **Go**. You do not need to
+be an expert in the language to spot security flaws—run a targeted 5-point
+audit across every device's `src/` folder:
+
+| Audit Target | What to Grep For (Rust / C / Go / Python) | Security Risk |
+| :--- | :--- | :--- |
+| **Hardcoded secrets / backdoors** | `password`, `pin`, `token`, `secret`, `admin`, `master`, `override` | Hidden bypass credential or static master PIN. |
+| **Weak token / RNG logic** | `rand`, `seed`, `time`, `SystemTime`, `mod`, `%` | Predictable authentication tokens (`smart_token`) that an attacker can forge. |
+| **Command / SQL injection** | `Command::new`, `system(`, `exec`, `format!("SELECT` | Untrusted device input passed straight into a shell or SQL query. |
+| **Missing bounds / safety checks** | `<`, `>`, `min`, `max`, `temp`, `speed`, `limit` | Attacker sets unsafe physical limits (e.g., fridge temperature too high). |
+| **Insecure file / XML parsing** | `read_to_string`, `write`, `xml`, `json`, `unwrap()` | Missing auth check before writing state, XXE, or crash-on-bad-input DoS. |
+
+```bash
+# Rapid cross-device source audit across a multi-device CPS repository
+grep -rnE "password|secret|token|admin|Command::new|SELECT|http://" devices/
+```
+
+#### Pattern 5: Answer-Sheet & Deliverable Precision
+Just like the Web-Based Challenge, CPS challenges often grade structured
+deliverables (such as CSV answer sheets or multi-part technical reports).
+Verify every device name, affected filename, root cause, and remediation
+step against the prompt's exact column headers before submitting.
+
+::: {.callout-important title="National Finals Depth"}
+When defending an operational CPS or live Finals network, **safety and
+availability constraints override aggressive hardening**. Disabling a local
+SQLite write permission, changing a JSON schema key name, or blocking an
+internal loopback socket between two controllers can crash the entire system
+of systems. Always test every device workflow immediately after each fix.
+:::
+
+---
+
+## Worked Competition Scenarios
+
+### Scenario A: Web-Based File Hash & Entropy Challenge
+**Prompt:** You download `file1.bin` through `file5.bin`. The portal gives
+you 12 attempts to upload `<TeamID>.txt` containing `TeamID` on line 1 and
+`filename,bytes,CRC32,MD5,SHA256` on lines 2–6, and asks which file is
+likely encrypted.
+
+**Resolution:**
+1. Run the Python bulk generator above to emit `<TeamID>.txt` directly from
+   `len(data)`, `zlib.crc32`, `hashlib.md5`, and `hashlib.sha256`—avoiding
+   NTFS "Size on disk" errors and manual typos.
+2. Inspect `<TeamID>.txt` with `cat` or Notepad: confirm 6 total lines,
+   8-character uppercase hex CRC32 strings (no dropped leading zeros), 32-char
+   MD5, and 64-char SHA-256.
+3. Run the Shannon entropy snippet: `file4.bin` reports `7.9841 bits/byte`
+   with no standard `.zip` (`504B0304`) or `.gz` (`1F8B`) magic header,
+   identifying it as the encrypted payload. Upload once and lock in 80/80.
+
+### Scenario B: Multi-Device Smart Facility (CPS Audit)
+**Prompt:** A simulated smart-food facility runs five device controllers
+(`smart_fridge`, `smart_lock`, `smart_purifier`, `smart_thermostat`,
+`smart_token`) backed by a shared `database/` directory containing
+`config.xml`, `backup_config.xml`, `thermostat_db.json`,
+`backup_thermostat_db.json`, and `lock.db`. Management suspects tampering.
+
+**Resolution:**
+1. **Diff Golden Backups:** Run `diff -u` on formatted `backup_config.xml`
+   vs. `config.xml` and `jq -S`-sorted `backup_thermostat_db.json` vs.
+   `thermostat_db.json`. You immediately spot a modified temperature limit
+   and an unauthorized XML rule.
+2. **Inspect SQLite State:** Run `sqlite3 database/lock.db ".dump"` and
+   locate an unauthorized backdoor PIN added to the access table.
+3. **Audit Device Code & Updates:** Inspect `devices/smart_fridge/*.update`
+   for malicious update instructions and grep `devices/*/src/main.rs` for
+   hardcoded override tokens or weak token generation in `smart_token`.
+4. **Remediate & Verify:** Restore validated config values, remove the rogue
+   SQLite PIN, patch the insecure check in source (rebuilding with `cargo
+   build` if required), confirm every device passes its operational test,
+   and record all findings in the submission CSV.
+
+## Quick-Reference Checklist
+
+- Assign one teammate to start the **Web-Based Challenge** in Minutes 0–45.
+- Never waste submission attempts—script bulk output and lint line count,
+  delimiters, hex case, and leading zeros locally first.
+- Always measure exact **byte length** (never Windows "Size on disk").
+- For MBR hex dumps: partition entries start at `0x1BE` (4 × 16 bytes),
+  boot flag at byte `0`, type at byte `4`, little-endian LBA at bytes `8–11`,
+  and little-endian sector count at bytes `12–15`.
+- For CPS / Boeing-style environments: diff live XML/JSON against golden
+  backups, dump embedded SQLite DBs, inspect `.update` files passively, and
+  grep controller source for hardcoded secrets, weak RNG, and missing safety
+  bounds.
+
+## Review Questions & Drills
+
+1. A Windows competitor opens File Properties on `file3.bin`, sees
+   `Size: 29,112 bytes` and `Size on disk: 32,768 bytes`, and submits
+   `32768`. Why did the portal reject that row, and what single PowerShell
+   expression returns the exact value required?
+2. Why must a CRC32 formatter use `X8` (PowerShell) or `:08X` (Python)
+   instead of plain `X` when generating a competition submission file?
+3. Decode the following 16-byte MBR partition entry:
+   `00 00 00 00 07 00 00 00 00 10 00 00 00 40 00 00`
+   State its boot status, partition type, Starting LBA (decimal), Sector Count
+   (decimal), and exact size in bytes.
+4. Two `.bin` files have Shannon entropies of `4.62` and `7.96` bits/byte,
+   and the `7.96` file starts with magic bytes `50 4B 03 04`. What is each
+   file most likely to be?
+5. In a multi-device CPS repository containing `config.xml`,
+   `backup_config.xml`, `thermostat_db.json`, `lock.db`, and Rust controllers
+   (`src/main.rs`), what three commands give you the fastest initial triage
+   before changing any file?

@@ -253,3 +253,59 @@ Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameter
 ```
 
 `RestrictNullSessAccess` should be `1`.
+
+## IIS Web Server {#sec-win-iis}
+
+**Internet Information Services (IIS)** is Microsoft's web server. If the README says the server hosts a website, `W3SVC` is a critical service and you harden it in place. The management console is `inetmgr`, and the `WebAdministration` PowerShell module covers the same settings.
+
+### IIS Hardening Checklist
+
+| Setting | Secure value | Where |
+| :--- | :--- | :--- |
+| Directory browsing | Disabled | `inetmgr > site > Directory Browsing` |
+| Application pool identity | `ApplicationPoolIdentity` (never `LocalSystem`) | `inetmgr > Application Pools > Advanced Settings > Identity` |
+| Anonymous authentication | Only on sites the README says are public | `inetmgr > site > Authentication` |
+| Basic authentication | Off, unless the site uses HTTPS and requires it | Same place |
+| Logging | On | `inetmgr > site > Logging` |
+| Web root permissions | `IIS_IUSRS` read and execute only; no write except on a README-required upload folder | `icacls C:\inetpub\wwwroot` |
+
+```powershell
+Import-Module WebAdministration
+
+# Directory browsing
+Get-WebConfigurationProperty -PSPath 'IIS:\Sites\Default Web Site' `
+  -Filter /system.webServer/directoryBrowse -Name enabled
+Set-WebConfigurationProperty -PSPath 'IIS:\Sites\Default Web Site' `
+  -Filter /system.webServer/directoryBrowse -Name enabled -Value $false
+
+# Application pool identities
+Get-ChildItem IIS:\AppPools | Select-Object Name, @{ n = 'Identity'; e = { $_.processModel.identityType } }
+Set-ItemProperty IIS:\AppPools\DefaultAppPool -Name processModel.identityType -Value ApplicationPoolIdentity
+```
+
+An application pool running as `LocalSystem` means that any bug in the website gives an attacker full control of the server.
+
+### Finding Web Shells
+
+A **web shell** is a script placed in the web root that runs commands on the server when someone visits it. On IIS, look for recently changed script files and for code that starts processes:
+
+```powershell
+$scripts = '*.aspx', '*.asp', '*.ashx', '*.asmx', '*.php'
+Get-ChildItem C:\inetpub -Recurse -File -Include $scripts -ErrorAction SilentlyContinue |
+  Sort-Object LastWriteTime -Descending |
+  Select-Object FullName, LastWriteTime -First 20
+
+Get-ChildItem C:\inetpub -Recurse -File -Include $scripts -ErrorAction SilentlyContinue |
+  Select-String -Pattern 'cmd\.exe|Process\.Start|powershell|eval\(|WScript\.Shell' -List |
+  Select-Object Path, LineNumber
+```
+
+Answer any Forensics Question about the file, then delete it, and check the IIS logs in `C:\inetpub\logs\LogFiles\` for requests to it.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Before deleting an `.aspx` file, open the site in a browser and make sure the README-required pages still load afterward. Real applications contain `.aspx` files too. A file with a random name, a very recent modification time, and a command-execution pattern is the one to remove.
+:::
+
+### IIS FTP
+
+If the FTP role (`Web-Ftp-Server`) is installed and the README does not require it, uninstall it. If it is required, turn off anonymous authentication in `inetmgr > FTP site > FTP Authentication`, and set `FTP SSL Settings` to **Require SSL connections** so passwords are not sent in plain text.

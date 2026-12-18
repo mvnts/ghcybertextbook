@@ -163,6 +163,32 @@ def permission_anatomy():
     save(fig, "linux-permissions")
 
 
+def lockout_timeline():
+    """Five bad passwords inside the reset window lock the account for the lockout duration."""
+    fig, ax = plt.subplots(figsize=(7.2, 2.3))
+    fails = [1, 3, 4.5, 6, 8]
+    for i, t in enumerate(fails, 1):
+        ax.plot(t, 1, marker="X", markersize=11, color=RUST, linestyle="none")
+        ax.text(t, 1.32, f"fail {i}", ha="center", fontsize=8, color=INK)
+    ax.annotate("", xy=(fails[0], 0.55), xytext=(fails[-1], 0.55),
+                arrowprops=dict(arrowstyle="<->", color=MUTED, lw=1))
+    ax.text((fails[0] + fails[-1]) / 2, 0.3,
+            "5 failures inside the 15-minute reset window", ha="center", fontsize=8.5, color=MUTED)
+    ax.barh(1, 15, left=8.3, height=0.42, color=NAVY)
+    ax.text(15.8, 1, "Locked for the lockout duration (30 min)", ha="center", va="center",
+            fontsize=8.5, color="white")
+    ax.text(24.2, 1, "Unlocks\nautomatically", va="center", fontsize=8.5, color=TEAL)
+    ax.set_xlim(0, 28)
+    ax.set_ylim(0, 1.7)
+    ax.set_yticks([])
+    ax.set_xticks([0, 5, 10, 15, 20, 25])
+    ax.set_xticklabels(["0", "5", "10", "15", "20", "25+"])
+    ax.set_xlabel("Minutes (lockout bar not to scale)", fontsize=8.5)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    save(fig, "account-lockout")
+
+
 def graphviz(name):
     subprocess.run(["dot", "-Tpdf", str(SRC / f"{name}.dot"), "-o", str(OUT / f"{name}.pdf")],
                    check=True)
@@ -178,4 +204,7 @@ if __name__ == "__main__":
     graphviz("windows-account-audit")
     graphviz("uac-tokens")
     graphviz("share-ntfs-access")
+    graphviz("windows-policy-layers")
+    graphviz("windows-event-trail")
+    lockout_timeline()
     print("Figures written to", OUT)

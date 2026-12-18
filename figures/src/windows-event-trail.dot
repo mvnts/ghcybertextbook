@@ -1,0 +1,15 @@
+digraph trail {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.25, ranksep=0.18, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled", width=2.2];
+  edge  [color="#6B7280", arrowsize=0.6];
+
+  e1 [label=<<b>4625</b> x 5: failed sign-ins for tnguyen>, fillcolor="#F3E9D8"];
+  e2 [label=<<b>4740</b>: tnguyen locked out>, fillcolor="#F3E9D8"];
+  e3 [label=<<b>4624</b>: sign-in succeeds as jkim>, fillcolor="#DCE7F2"];
+  e4 [label=<<b>4672</b>: admin privileges assigned>, fillcolor="#DCE7F2"];
+  e5 [label=<<b>4720</b>: account svc_backup$ created>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  e6 [label=<<b>4732</b>: added to Backup Operators>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  e7 [label=<<b>1102</b>: Security log cleared>, fillcolor="#B45309", fontcolor="white", color="#B45309"];
+
+  e1 -> e2 -> e3 -> e4 -> e5 -> e6 -> e7;
+}

@@ -1,0 +1,17 @@
+digraph layers {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.3, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  subgraph cluster_order {
+    label="Applied top to bottom. The later layer wins."; labelloc=t; fontsize=9; fontcolor="#6B7280"; color="#D1D5DB"; style="rounded";
+    local  [label=<<b>1. Local Group Policy</b><br/><font point-size="9">gpedit.msc, secpol.msc</font>>, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+    site   [label=<<b>2. Site GPOs</b><br/><font point-size="9">domain only</font>>, shape=box, style="rounded,filled", fillcolor="#C9D9EA"];
+    domain [label=<<b>3. Domain GPOs</b><br/><font point-size="9">gpmc.msc on the DC</font>>, shape=box, style="rounded,filled", fillcolor="#A9C1DB"];
+    ou     [label=<<b>4. OU GPOs</b><br/><font point-size="9">closest OU last</font>>, shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  }
+
+  reg [label=<<b>Registry and security database</b><br/><font point-size="9">where the final value is stored<br/>and what the Scoring Engine reads</font>>, shape=box, style="rounded,filled", fillcolor="#F3E9D8", color="#B45309"];
+
+  local -> site -> domain -> ou -> reg;
+}

@@ -1,0 +1,27 @@
+digraph fw {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.32, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=10, color="#6B7280", fontcolor="#1F2933", penwidth=1];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  in  [label="Inbound connection arrives", shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  q0  [label="Is the firewall on for\nthe active profile?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q1  [label="Does an enabled\nBlock rule match?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  q2  [label="Does an enabled\nAllow rule match?", shape=diamond, style=filled, fillcolor="#F3E9D8"];
+
+  open1 [label="Allowed\n(no protection at all)", shape=box, style="rounded,filled", fillcolor="#B45309", fontcolor="white", color="#B45309"];
+  blk   [label="Blocked\n(Block beats Allow)", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  allow [label="Allowed", shape=box, style="rounded,filled", fillcolor="#2A7F8E", fontcolor="white", color="#2A7F8E"];
+  def   [label="Default inbound action\n(should be Block)", shape=box, style="rounded,filled", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+
+  in -> q0;
+  q0 -> open1 [label=" no"];
+  q0 -> q1    [label=" yes"];
+  q1 -> blk   [label=" yes"];
+  q1 -> q2    [label=" no"];
+  q2 -> allow [label=" yes"];
+  q2 -> def   [label=" no"];
+
+  {rank=same; q0; open1}
+  {rank=same; q1; blk}
+  {rank=same; q2; allow}
+}

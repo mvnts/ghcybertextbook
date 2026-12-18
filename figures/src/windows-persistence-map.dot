@@ -1,0 +1,18 @@
+digraph persistence {
+  graph [rankdir=LR, fontname="DejaVu Sans", nodesep=0.12, ranksep=0.6, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9.5, width=2.9, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled"];
+  edge  [color="#9CA3AF", arrowsize=0.6];
+
+  mal [label=<<b>Backdoor program</b><br/>nc.exe, tini.exe, a RAT>, fillcolor="#B45309", fontcolor="white", color="#B45309"];
+
+  svc  [label=<<b>Service</b><br/><font face="DejaVu Sans Mono" point-size="8.5">services.msc</font><br/><font point-size="8.5">starts at boot as SYSTEM</font>>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  task [label=<<b>Scheduled task</b><br/><font face="DejaVu Sans Mono" point-size="8.5">taskschd.msc</font><br/><font point-size="8.5">runs on a timer or at sign-in</font>>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  run  [label=<<b>Run / RunOnce keys</b><br/><font face="DejaVu Sans Mono" point-size="8.5">HKLM and HKCU ...\CurrentVersion\Run</font><br/><font point-size="8.5">runs when a user signs in</font>>, fillcolor="#C9D9EA"];
+  st   [label=<<b>Startup folders</b><br/><font face="DejaVu Sans Mono" point-size="8.5">shell:startup, shell:common startup</font><br/><font point-size="8.5">runs when a user signs in</font>>, fillcolor="#C9D9EA"];
+  fw   [label=<<b>Firewall allow rule</b><br/><font face="DejaVu Sans Mono" point-size="8.5">wf.msc</font><br/><font point-size="8.5">lets the attacker reach it</font>>, fillcolor="#F3E9D8"];
+  exc  [label=<<b>Defender exclusion</b><br/><font face="DejaVu Sans Mono" point-size="8.5">Get-MpPreference</font><br/><font point-size="8.5">stops antivirus from seeing it</font>>, fillcolor="#F3E9D8"];
+
+  mal -> svc; mal -> task; mal -> run;
+  mal -> st;  mal -> fw;   mal -> exc;
+
+}

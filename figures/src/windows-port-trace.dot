@@ -1,0 +1,13 @@
+digraph trace {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.2, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9.5, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled", fillcolor="#DCE7F2"];
+  edge  [color="#6B7280", arrowsize=0.7];
+
+  p1 [label=<<b>1. Listening port</b><br/><font face="DejaVu Sans Mono" point-size="8.5">Get-NetTCPConnection<br/>-State Listen</font>>];
+  p2 [label=<<b>2. Owning process</b><br/><font face="DejaVu Sans Mono" point-size="8.5">OwningProcess -&gt; PID</font>>];
+  p3 [label=<<b>3. File on disk</b><br/><font face="DejaVu Sans Mono" point-size="8.5">Get-Process -Id PID<br/>| Select Path</font>>];
+  p4 [label=<<b>4. What starts it</b><br/><font point-size="8.5">service, task, Run key,<br/>Startup folder</font>>];
+  p5 [label=<<b>5. Remove in order</b><br/><font point-size="8.5">hook, process, file,<br/>firewall rule</font>>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+
+  p1 -> p2 -> p3 -> p4 -> p5;
+}

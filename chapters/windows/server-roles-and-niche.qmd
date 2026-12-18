@@ -151,3 +151,39 @@ Get-ADFineGrainedPasswordPolicy -Filter * |
 
 Delete or strengthen any policy the README does not justify, especially one that applies to an administrator.
 :::
+
+## Group Policy Management {#sec-win-gpmc}
+
+In a domain, most hardening belongs in domain GPOs managed in `gpmc.msc`, because they override local settings (@sec-win-policy-layers). Two GPOs exist by default:
+
+| GPO | Linked to | What belongs in it |
+| :--- | :--- | :--- |
+| **Default Domain Policy** | The domain | Password, lockout, and Kerberos policy for domain accounts |
+| **Default Domain Controllers Policy** | The Domain Controllers OU | User rights and audit policy for DCs |
+
+Edit either one by right-clicking it in `gpmc.msc` and choosing **Edit**. The editor has the same tree as `gpedit.msc`, so the settings from the previous two chapters are in the same places.
+
+### Finding Rogue or Weakened GPOs
+
+Image authors create new GPOs that undo your hardening, or weaken the default ones. Look at what changed recently:
+
+```powershell
+Get-GPO -All | Sort-Object ModificationTime -Descending |
+  Select-Object DisplayName, GpoStatus, CreationTime, ModificationTime
+
+# A readable report of every setting in every GPO
+Get-GPOReport -All -ReportType Html -Path C:\Users\Public\gpo-report.html
+```
+
+Open the HTML report in a browser and search it for settings that disable things: `Disabled` next to Defender, firewall, or audit settings, or `Enabled` next to "Turn off". A GPO named to look official ("Windows Update Policy") with a recent modification time is worth reading line by line.
+
+In `gpmc.msc`, also check these on each OU:
+
+* **Enforced** links. An enforced GPO wins even over GPOs linked closer to the computer.
+* **Block Inheritance**. An OU with this set ignores domain-level hardening.
+* **Link order**. Within one OU, the GPO with link order `1` wins.
+
+```text
+gpupdate /force                 :: apply domain policy now
+gpresult /h C:\Users\Public\rsop.html   :: what actually applied to this machine
+```

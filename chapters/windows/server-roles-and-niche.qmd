@@ -1,0 +1,153 @@
+# Windows Server Hardening and Niche Windows Vulnerabilities {#sec-win-server}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+
+- Audit Active Directory users and every privileged group, including the groups that give domain control without the word "Admin" in their name.
+- Find and fix account flags that enable Kerberos attacks, and manage domain password policy and GPOs with `gpmc.msc` and PowerShell.
+- Harden SMB, shares, IIS, and the Windows DNS Server role without breaking the services a domain controller depends on.
+- Hunt the persistence and privilege-escalation tricks that show up at Semifinals and Finals: Sticky Keys and IFEO, Winlogon, WMI subscriptions, LSA settings, weak service permissions, and AlwaysInstallElevated.
+- Apply the Windows Desktop checklists from the previous three chapters to a server without breaking its roles.
+:::
+
+## What Changes on a Server {#sec-win-server-basics}
+
+Everything in the three previous chapters still applies to Windows Server: account auditing, password and audit policy, services, the firewall, updates, and backdoors. A server adds **roles**, which are large features like Active Directory, DNS, IIS, and File Services. Roles are why the server exists, so the README almost always lists some of them as critical services.
+
+```powershell
+# Every installed role and feature (Windows Server only)
+Get-WindowsFeature | Where-Object Installed |
+  Select-Object Name, DisplayName | Format-Table -AutoSize
+
+# Remove a role the README does not require (for example the FTP server)
+Uninstall-WindowsFeature -Name Web-Ftp-Server
+```
+
+The GUI equivalent is **Server Manager**, under `Manage > Remove Roles and Features`. On Server, `Get-WindowsFeature` replaces the `Get-WindowsOptionalFeature` command used on Windows 10 and 11.
+
+### Domain Controllers Have No Local Users
+
+A **domain controller (DC)** stores the accounts for every machine in the domain in **Active Directory (AD)**. Once a server becomes a DC, its local user database is no longer used, so `lusrmgr.msc` will not open and `Get-LocalUser` returns nothing useful. Do the account audit with these tools instead:
+
+| Task | GUI | PowerShell (ActiveDirectory module) |
+| :--- | :--- | :--- |
+| Users and groups | `dsa.msc` (Active Directory Users and Computers) | `Get-ADUser`, `Get-ADGroupMember` |
+| Domain password policy | `gpmc.msc > Default Domain Policy` | `Get-ADDefaultDomainPasswordPolicy` |
+| Group Policy | `gpmc.msc` (Group Policy Management) | `Get-GPO`, `Get-GPOReport` |
+| DNS | `dnsmgmt.msc` | `Get-DnsServerZone` |
+
+In `dsa.msc`, turn on `View > Advanced Features` to see hidden containers and the Attribute Editor tab on every account.
+
+## Auditing Active Directory Accounts {#sec-win-ad-accounts}
+
+The decision process from @sec-win-account-audit does not change: compare every account and every privileged group to the README. Only the commands change.
+
+```powershell
+Import-Module ActiveDirectory
+
+Get-ADUser -Filter * -Properties Enabled, PasswordNeverExpires, PasswordNotRequired,
+                                 LastLogonDate, Description |
+  Select-Object SamAccountName, Enabled, PasswordNeverExpires, PasswordNotRequired,
+                LastLogonDate, Description |
+  Sort-Object SamAccountName | Format-Table -AutoSize
+```
+
+Read the **Description** column. Image authors sometimes leave a password there ("temp password: Summer2026!"), and READMEs sometimes score it as a vulnerability. Clear it with `Set-ADUser -Identity <name> -Description $null`.
+
+```powershell
+# Disable, then delete, an unauthorized domain account
+Disable-ADAccount -Identity 'svc_backup'
+Remove-ADUser     -Identity 'svc_backup' -Confirm:$false
+
+# Fix per-account password flags
+Set-ADUser -Identity 'lbrooks' -PasswordNotRequired $false -PasswordNeverExpires $false
+
+# Set a new password
+Set-ADAccountPassword -Identity 'lbrooks' -Reset -NewPassword (Read-Host -AsSecureString 'New password')
+```
+
+### Privileged Groups in a Domain
+
+Domain Admins is the obvious group, but at least five other groups give a path to full control of the domain. Check every one of them.
+
+![Groups that lead to full control of an Active Directory domain.](../../figures/ad-privileged-groups.pdf){#fig-ad-groups width="80%"}
+
+| Group | Why it is dangerous | Normal membership |
+| :--- | :--- | :--- |
+| **Enterprise Admins**, **Schema Admins** | Control every domain in the forest and the AD schema | The built-in Administrator only, or empty |
+| **Domain Admins** | Full control of the domain | Only README-listed domain administrators |
+| **Administrators** (built-in, on DCs) | Full control of every DC | Domain Admins, Enterprise Admins, Administrator |
+| **Account Operators** | Create and change most users and groups | Empty |
+| **Backup Operators** | Back up a DC, including the AD database with every password hash | Empty unless the README names a backup account |
+| **Server Operators** | Change and restart services on DCs | Empty |
+| **Print Operators** | Load printer drivers on DCs | Empty |
+| **DnsAdmins** | Make the DNS service on a DC load any DLL, which runs as SYSTEM | Empty |
+| **Group Policy Creator Owners** | Create GPOs | Empty or administrators only |
+
+```powershell
+$groups = 'Enterprise Admins','Schema Admins','Domain Admins','Administrators',
+          'Account Operators','Backup Operators','Server Operators',
+          'Print Operators','DnsAdmins','Group Policy Creator Owners'
+foreach ($g in $groups) {
+  "== $g"
+  Get-ADGroupMember -Identity $g -Recursive -ErrorAction SilentlyContinue |
+    Select-Object -ExpandProperty SamAccountName
+}
+
+Remove-ADGroupMember -Identity 'Domain Admins' -Members 'jkim' -Confirm:$false
+```
+
+`-Recursive` matters. An attacker can put a user in an ordinary-looking group and then nest that group inside Domain Admins. Without `-Recursive`, you would see only the nested group's name.
+
+### Kerberos Account Flags
+
+Active Directory authenticates with **Kerberos**. Two account settings make offline password cracking easy, and both are common in Semifinals images.
+
+**Pre-authentication not required.** Anyone can request data encrypted with the user's password and crack it offline. This is called **AS-REP roasting**.
+
+```powershell
+Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true'
+Set-ADAccountControl -Identity 'dokafor' -DoesNotRequirePreAuth $false
+```
+
+**A Service Principal Name (SPN) on a user account.** Any domain user can request a ticket encrypted with that account's password and crack it offline. This is called **Kerberoasting**. Remove SPNs that nothing uses, and give service accounts that need one a long random password (25 characters or more).
+
+```powershell
+Get-ADUser -Filter 'ServicePrincipalName -like "*"' -Properties ServicePrincipalName |
+  Select-Object SamAccountName, ServicePrincipalName
+```
+
+**Reversible encryption on one account.** The password is stored in a form that can be decrypted. Turn it off, then reset the password so the old copy is replaced.
+
+```powershell
+Get-ADUser -Filter 'AllowReversiblePasswordEncryption -eq $true'
+Set-ADUser -Identity 'lbrooks' -AllowReversiblePasswordEncryption $false
+```
+
+The `krbtgt` account always has an SPN and is expected. Remove an SPN with `Set-ADUser -Identity <name> -ServicePrincipalNames @{ Remove = 'HTTP/web01.corp.local' }`.
+
+### Domain Password Policy
+
+On a domain, password and lockout policy for domain accounts comes from the **Default Domain Policy** GPO, not from `secpol.msc` on any one machine. The values from @sec-win-account-policies still apply.
+
+```powershell
+Get-ADDefaultDomainPasswordPolicy
+
+Set-ADDefaultDomainPasswordPolicy -Identity corp.local `
+  -MinPasswordLength 12 -PasswordHistoryCount 24 `
+  -ComplexityEnabled $true -ReversibleEncryptionEnabled $false `
+  -MaxPasswordAge 60.00:00:00 -MinPasswordAge 1.00:00:00 `
+  -LockoutThreshold 5 -LockoutDuration 00:30:00 `
+  -LockoutObservationWindow 00:30:00
+```
+
+::: {.callout-important title="National Finals Depth"}
+**Fine-grained password policies** can give specific users or groups weaker rules than the domain default, and they win over the Default Domain Policy for whoever they apply to. Check for them:
+
+```powershell
+Get-ADFineGrainedPasswordPolicy -Filter * |
+  Select-Object Name, Precedence, MinPasswordLength, ComplexityEnabled, AppliesTo
+```
+
+Delete or strengthen any policy the README does not justify, especially one that applies to an administrator.
+:::

@@ -16,6 +16,7 @@ book:
         - chapters/windows/users-access.qmd
         - chapters/windows/gpo-auditing.qmd
         - chapters/windows/services-firewall-malware.qmd
+        - chapters/windows/server-roles-and-niche.qmd
     - part: "Part III: Specialty 2 — Linux Administration & Hardening"
       chapters:
         - chapters/chapter-08.qmd

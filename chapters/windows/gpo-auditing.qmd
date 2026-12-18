@@ -1,0 +1,401 @@
+# Local Security Policy, Group Policy, and Auditing {#sec-win-policy}
+
+::: {.callout-note title="Learning Objectives"}
+By the end of this chapter, you will be able to:
+
+- Explain where Windows security settings live, which tool edits each one, and which setting wins when local and domain policy disagree.
+- Configure **password** and **account lockout policy** through `secpol.msc`, `net accounts`, and `secedit`, and verify the result from the command line.
+- Audit **User Rights Assignment** and the high-value **Security Options**, including the registry value behind each one.
+- Turn on **audit policy** with `auditpol`, then use Event Viewer and `Get-WinEvent` to reconstruct what an attacker did from Security log event IDs.
+- Find Administrative Template settings that an image author used to switch off defenses.
+:::
+
+## Where Windows Security Settings Live {#sec-win-policy-layers}
+
+Most Windows hardening settings are **Group Policy** settings. A Group Policy Object (GPO) is a bundle of settings, and Windows applies GPOs in layers. On a standalone CyberPatriot image there is only one layer, the **Local Group Policy**. On a domain-joined machine, GPOs from the domain apply on top of it.
+
+![Group Policy layers. The last layer to set a value wins, and the result lands in the registry.](../../figures/windows-policy-layers.pdf){#fig-win-policy-layers width="50%"}
+
+You will use four consoles and three command-line tools in this chapter:
+
+| Tool | What it edits | Notes |
+| :--- | :--- | :--- |
+| `secpol.msc` | The Security Settings part of Local Group Policy | Not on Home editions |
+| `gpedit.msc` | All of Local Group Policy, including Administrative Templates | `secpol.msc` is a shortcut into its Security Settings branch |
+| `gpmc.msc` | Domain GPOs | Windows Server and domain controllers (Windows Server chapter) |
+| `eventvwr.msc` | Event logs, including the Security log | Where audit results show up |
+| `net accounts` | Password and lockout policy | Fast, but cannot set complexity or reversible encryption |
+| `secedit` | Exports and imports the whole security policy as a text file | Best for auditing and for settings `net accounts` cannot reach |
+| `auditpol` | Advanced audit policy | The only reliable way to read and set subcategories |
+
+Two commands confirm what actually applied:
+
+```text
+gpupdate /force              :: reapply all policy now
+gpresult /r /scope computer  :: which GPOs applied to this machine
+```
+
+::: {.callout-tip title="Competition Pro Tip"}
+Export the whole security policy at the start of the round. It gives you a text file you can search in seconds and a backup you can diff against later:
+
+```text
+secedit /export /cfg C:\Users\Public\secpol-before.inf
+```
+
+Open it in Notepad. Password and lockout settings are under `[System Access]`, user rights under `[Privilege Rights]`, and Security Options under `[Registry Values]`.
+:::
+
+## Account Policies {#sec-win-account-policies}
+
+Account Policies live in `secpol.msc > Account Policies`. Scoring Engines check almost every value here, and they are the fastest points on any Windows image.
+
+### Password Policy
+
+| Setting | Secure value | Why |
+| :--- | :--- | :--- |
+| Enforce password history | `24` passwords remembered | Stops users from cycling back to an old password |
+| Maximum password age | `30` to `90` days (never `0`) | `0` means passwords never expire |
+| Minimum password age | `1` day or more | Without it, users can reset five times in a row to get their old password back |
+| Minimum password length | `10` to `14` characters | Length matters more than complexity for cracking time |
+| Password must meet complexity requirements | **Enabled** | Requires three of: uppercase, lowercase, digit, symbol |
+| Store passwords using reversible encryption | **Disabled** | Enabled stores passwords in a form that can be turned back into plain text |
+
+If the README gives specific values, use those. Otherwise the values above match what Scoring Engines usually check.
+
+### Account Lockout Policy
+
+**Account lockout** stops password guessing by locking an account after too many wrong passwords. Three settings work together:
+
+| Setting | Secure value | Meaning |
+| :--- | :--- | :--- |
+| Account lockout threshold | `5` to `10` invalid attempts (never `0`) | `0` means the account never locks |
+| Account lockout duration | `15` to `30` minutes or more | How long the account stays locked |
+| Reset account lockout counter after | `15` minutes or more, and no longer than the duration | How long until the failure count resets to zero |
+
+![How the three lockout settings interact.](../../figures/account-lockout.pdf){#fig-account-lockout width="100%"}
+
+Windows enforces the relationship between the three. Setting the threshold first makes `secpol.msc` suggest values for the other two, and it refuses a reset window longer than the lockout duration.
+
+### Setting Account Policies from the Command Line
+
+`net accounts` sets everything except complexity and reversible encryption:
+
+```text
+net accounts /uniquepw:24 /maxpwage:90 /minpwage:1 /minpwlen:12
+net accounts /lockoutthreshold:5 /lockoutduration:30 /lockoutwindow:30
+net accounts
+```
+
+The last command prints the result. For complexity and reversible encryption, import a small template with `secedit`:
+
+```text
+[Unicode]
+Unicode=yes
+[System Access]
+PasswordComplexity = 1
+ClearTextPassword = 0
+[Version]
+signature="$CHICAGO$"
+Revision=1
+```
+
+Save that as `C:\Users\Public\pw.inf`, then apply it:
+
+```text
+secedit /configure /db C:\Windows\security\local.sdb /cfg C:\Users\Public\pw.inf /areas SECURITYPOLICY
+```
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+New password rules apply the next time each password changes. They do not lock anyone out today. Lockout policy is different: it applies immediately. If a critical service or scheduled task signs in with an old password, a low threshold can lock that service account within minutes. If a service stops after you set lockout, check its account with `net user <name>` and look for "Account active: Locked."
+:::
+
+## User Rights Assignment {#sec-win-user-rights}
+
+**User rights** control what an account is allowed to do to the system as a whole: sign in locally, sign in over the network, debug other users' programs, load drivers. They live in `secpol.msc > Local Policies > User Rights Assignment`. An image author who wants to keep a backdoor often grants a right to `Everyone` or to a single account instead of adding that account to Administrators, because the account audit in @sec-win-account-audit will not catch it.
+
+| Right (internal name) | Who should hold it | Red flag |
+| :--- | :--- | :--- |
+| Access this computer from the network (`SeNetworkLogonRight`) | Administrators, Users (plus Remote Desktop Users if required) | `Everyone`, `Guests`, `ANONYMOUS LOGON` |
+| Allow log on locally (`SeInteractiveLogonRight`) | Administrators, Users | `Guest`, `Guests` |
+| Allow log on through Remote Desktop Services (`SeRemoteInteractiveLogonRight`) | Administrators, Remote Desktop Users | `Everyone`, any single user account |
+| Deny log on locally / Deny access from the network (`SeDenyInteractiveLogonRight`, `SeDenyNetworkLogonRight`) | `Guests` | Empty, or containing an authorized administrator |
+| Act as part of the operating system (`SeTcbPrivilege`) | No one | Any entry at all |
+| Create a token object (`SeCreateTokenPrivilege`) | No one | Any entry at all |
+| Debug programs (`SeDebugPrivilege`) | Administrators | `Users`, `Everyone`, any single user |
+| Load and unload device drivers (`SeLoadDriverPrivilege`) | Administrators | Anyone else |
+| Take ownership of files or other objects (`SeTakeOwnershipPrivilege`) | Administrators | Anyone else |
+| Back up / Restore files and directories (`SeBackupPrivilege`, `SeRestorePrivilege`) | Administrators (Backup Operators only if the README requires) | `Users`, `Everyone` |
+| Manage auditing and security log (`SeSecurityPrivilege`) | Administrators | Anyone else (they could clear your evidence) |
+| Impersonate a client after authentication (`SeImpersonatePrivilege`) | Administrators, `LOCAL SERVICE`, `NETWORK SERVICE`, `SERVICE` | Any user account |
+
+### Auditing User Rights Quickly
+
+The GUI shows one right at a time. The exported policy shows all of them at once, using SIDs:
+
+```text
+C:\> findstr /i "Se" C:\Users\Public\secpol-before.inf
+SeNetworkLogonRight = *S-1-1-0,*S-1-5-32-544,*S-1-5-32-545
+SeDebugPrivilege = *S-1-5-32-544,*S-1-5-21-1180482571-2084621957-3092467132-1004
+SeTcbPrivilege = *S-1-5-21-1180482571-2084621957-3092467132-1004
+...
+```
+
+Translate the SIDs you do not recognize:
+
+| SID | Name |
+| :--- | :--- |
+| `S-1-1-0` | Everyone |
+| `S-1-5-7` | ANONYMOUS LOGON |
+| `S-1-5-11` | Authenticated Users |
+| `S-1-5-32-544` / `-545` / `-546` | Administrators / Users / Guests |
+| `S-1-5-32-555` | Remote Desktop Users |
+| `S-1-5-21-<machine>-1004` | A specific local account (translate it below) |
+
+```powershell
+# Turn an account SID into a name
+(New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-21-1180482571-2084621957-3092467132-1004').Translate([System.Security.Principal.NTAccount])
+```
+
+In the example, `Everyone` (`S-1-1-0`) can access the machine over the network, and one local account holds both `SeDebugPrivilege` and `SeTcbPrivilege`. That account can take over the system without ever being in Administrators. Remove it from both rights in `secpol.msc` and remove `Everyone` from the network logon right.
+
+::: {.callout-important title="National Finals Depth"}
+`SeDebugPrivilege`, `SeImpersonatePrivilege`, `SeBackupPrivilege`, `SeRestorePrivilege`, `SeTakeOwnershipPrivilege`, and `SeLoadDriverPrivilege` are each enough on their own to reach full SYSTEM control with public tools. Treat any non-administrator holding one of them as equivalent to an unauthorized administrator. You can confirm what a specific session holds with `whoami /priv` while signed in as that user.
+:::
+
+## Security Options {#sec-win-security-options}
+
+`secpol.msc > Local Policies > Security Options` holds about a hundred settings. Each one is a registry value, so you can audit them in the GUI or with PowerShell. These are the ones Scoring Engines check most often.
+
+### Accounts and Sign-In
+
+| Policy | Secure setting | Registry value |
+| :------------------------------ | :--------------- | :---------------------------------------- |
+| Accounts: Guest account status | Disabled | (account flag, see @sec-win-account-audit) |
+| Accounts: Limit local account use of blank passwords to console logon only | Enabled | `Lsa\LimitBlankPasswordUse` = `1` |
+| Interactive logon: Do not require CTRL+ALT+DEL | **Disabled** | `Policies\System\DisableCAD` = `0` |
+| Interactive logon: Don't display last signed-in | Enabled | `Policies\System\DontDisplayLastUserName` = `1` |
+| Interactive logon: Machine inactivity limit | `900` seconds or fewer | `Policies\System\InactivityTimeoutSecs` |
+| Interactive logon: Message title / text for users attempting to log on | A warning banner, if the README asks | `Policies\System\legalnoticecaption`, `legalnoticetext` |
+| Shutdown: Allow system to be shut down without having to log on | Disabled | `Policies\System\ShutdownWithoutLogon` = `0` |
+
+The "Do not require CTRL+ALT+DEL" policy trips people up because of its double negative. You want CTRL+ALT+DEL to be required, so the policy must be **Disabled**. Requiring the key combination matters because only Windows itself can receive it, so a fake sign-in screen cannot capture it.
+
+### Network Access and Authentication
+
+| Policy | Secure setting | Registry value |
+| :------------------------------ | :--------------- | :---------------------------------------- |
+| Network access: Do not allow anonymous enumeration of SAM accounts | Enabled | `Lsa\RestrictAnonymousSAM` = `1` |
+| Network access: Do not allow anonymous enumeration of SAM accounts and shares | Enabled | `Lsa\RestrictAnonymous` = `1` |
+| Network access: Let Everyone permissions apply to anonymous users | Disabled | `Lsa\EveryoneIncludesAnonymous` = `0` |
+| Network access: Do not allow storage of passwords and credentials for network authentication | Enabled | `Lsa\DisableDomainCreds` = `1` |
+| Network security: Do not store LAN Manager hash value on next password change | Enabled | `Lsa\NoLMHash` = `1` |
+| Network security: LAN Manager authentication level | Send NTLMv2 response only. Refuse LM & NTLM | `Lsa\LmCompatibilityLevel` = `5` |
+
+In the tables, the two short prefixes stand for these keys:
+
+```text
+Lsa\
+  HKLM\SYSTEM\CurrentControlSet\Control\Lsa\
+Policies\System\
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\
+```
+
+The User Account Control policies in this same list are covered in @sec-win-uac.
+
+```powershell
+# Audit the Lsa values from the table in one command
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' |
+  Select-Object LimitBlankPasswordUse, RestrictAnonymousSAM, RestrictAnonymous,
+                EveryoneIncludesAnonymous, DisableDomainCreds, NoLMHash, LmCompatibilityLevel
+```
+
+A value that is missing from the output has never been set and uses the Windows default. For most of these, the default is not the secure value, so set the policy explicitly in `secpol.msc`.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+`LmCompatibilityLevel = 5` refuses old LM and NTLMv1 authentication. Modern Windows never needs them, but very old devices and some legacy file-sharing clients do. If the README lists an old system that must keep connecting to this machine and it breaks after the change, step down to `3` and note it for your team.
+:::
+
+## Audit Policy and the Security Log {#sec-win-auditing}
+
+**Auditing** makes Windows write a record to the Security event log when something happens: a sign-in, a failed password, a new account, a cleared log. With auditing off, the Security log stays nearly empty and you cannot answer most Windows Forensics Questions.
+
+### Basic and Advanced Audit Policy
+
+Windows has two audit systems that control the same events:
+
+* **Basic audit policy** at `secpol.msc > Local Policies > Audit Policy` has nine broad categories, each set to Success, Failure, or both.
+* **Advanced audit policy** at `secpol.msc > Advanced Audit Policy Configuration` splits those nine into about sixty subcategories. `auditpol` reads and writes this one.
+
+Advanced policy wins whenever any subcategory has been set, because the Security Option "Audit: Force audit policy subcategory settings to override audit policy category settings" is Enabled by default. Scoring Engines can check either system, so set both.
+
+**Basic policy:** set all nine categories to Success and Failure in `secpol.msc` unless the README says otherwise.
+
+**Advanced policy from the command line:**
+
+```powershell
+$cats = 'Account Logon','Account Management','DS Access','Logon/Logoff',
+        'Object Access','Policy Change','Privilege Use','Detailed Tracking','System'
+foreach ($c in $cats) {
+  auditpol /set /category:"$c" /success:enable /failure:enable
+}
+auditpol /get /category:*
+```
+
+`auditpol /get /category:*` prints every subcategory with its current setting. Anything showing "No Auditing" after the loop was overridden by something else, usually a domain GPO.
+
+::: {.callout-tip title="Competition Pro Tip"}
+Turn on command-line logging for new processes. Without it, event `4688` tells you a program ran but not what arguments it ran with. The setting is `gpedit.msc > Computer Configuration > Administrative Templates > System > Audit Process Creation > Include command line in process creation events`, set to Enabled.
+:::
+
+### The Event IDs That Answer Forensics Questions
+
+All of these are in the Security log except `7045`.
+
+| Event ID | What happened |
+| :----------- | :------------------------------------------------------------ |
+| `4624` | Successful sign-in (the Logon Type field says how: `2` at the keyboard, `3` over the network, `10` over RDP) |
+| `4625` | Failed sign-in |
+| `4648` | Sign-in with explicitly supplied credentials (for example `runas`) |
+| `4672` | Administrator-level privileges assigned at sign-in |
+| `4720` / `4726` | User account created / deleted |
+| `4722` / `4725` | User account enabled / disabled |
+| `4724` | Someone reset another account's password |
+| `4732` / `4733` | Member added to / removed from a local group |
+| `4740` | Account locked out |
+| `4688` | New process created |
+| `4719` | Audit policy changed |
+| `1102` | Security log cleared |
+| `7045` | New service installed (System log) |
+
+![What an attacker's path looks like in the Security log.](../../figures/windows-event-trail.pdf){#fig-win-event-trail width="45%"}
+
+### Reading the Log
+
+In Event Viewer, open `Windows Logs > Security` and use **Filter Current Log** with a comma-separated list of event IDs. PowerShell is faster when you need exact answers:
+
+```powershell
+# Account and group changes, newest first
+Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4720, 4726, 4732, 4733 } |
+  Select-Object TimeCreated, Id, Message -First 20 | Format-List
+
+# Who failed to sign in, and how many times
+Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625 } |
+  ForEach-Object { ([xml]$_.ToXml()).Event.EventData.Data |
+                   Where-Object Name -eq 'TargetUserName' } |
+  Group-Object '#text' | Sort-Object Count -Descending |
+  Select-Object Count, Name
+
+# Services installed since the image was built
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7045 } |
+  Select-Object TimeCreated, Message | Format-List
+```
+
+The second command reads the XML behind each event, because the target account name is a field inside the event and not part of the summary line.
+
+::: {.callout-important title="National Finals Depth"}
+Event `1102` means someone cleared the Security log, and it is itself written to the new, empty log. If you see it, the attacker's earlier activity is gone from that log, but traces often survive elsewhere: `7045` in the System log, the `Microsoft-Windows-PowerShell/Operational` log, and each user's PowerShell history file:
+
+```text
+C:\Users\<name>\AppData\Roaming\Microsoft\Windows\
+  PowerShell\PSReadLine\ConsoleHost_history.txt
+```
+ Also check who holds the "Manage auditing and security log" right (@sec-win-user-rights), since that right is what allowed the clear.
+:::
+
+## Administrative Templates: Finding Disabled Defenses {#sec-win-admin-templates}
+
+The **Administrative Templates** branch of `gpedit.msc` holds thousands of settings for Windows features. You do not need to read them all. Image authors use a handful to switch off protections, and you can find every changed setting in one view.
+
+In `gpedit.msc`, open `Computer Configuration > Administrative Templates > All Settings` and click the **State** column header. Every setting that is Enabled or Disabled sorts to the top, and everything still "Not configured" sinks to the bottom. Do the same under `User Configuration`.
+
+Settings worth checking when you see them changed:
+
+| Setting (under Administrative Templates) | Secure state | Why an attacker changes it |
+| :--- | :--- | :--- |
+| `Windows Components > Microsoft Defender Antivirus > Turn off Microsoft Defender Antivirus` | Not configured or Disabled | Enabled switches antivirus off |
+| `Windows Components > Microsoft Defender Antivirus > Real-time Protection > Turn off real-time protection` | Not configured or Disabled | Same effect, harder to spot |
+| `Network > Network Connections > Windows Defender Firewall > Standard Profile > Windows Defender Firewall: Protect all network connections` | Enabled or Not configured | Disabled switches the firewall off and greys out the setting |
+| `Windows Components > AutoPlay Policies > Turn off AutoPlay` | Enabled, All drives | Lets an inserted USB drive run its contents |
+| `Windows Components > File Explorer > Configure Windows Defender SmartScreen` | Enabled, Warn and prevent bypass | Disabled lets downloaded programs run with no warning |
+| `System > Audit Process Creation > Include command line in process creation events` | Enabled | Hides attacker command lines from event `4688` |
+
+```powershell
+# Every policy value set under the two main policy keys
+Get-ChildItem 'HKLM:\SOFTWARE\Policies' -Recurse -ErrorAction SilentlyContinue |
+  ForEach-Object { $k = $_; $k.Property | ForEach-Object {
+    "{0}\{1} = {2}" -f $k.Name, $_, $k.GetValue($_) } }
+```
+
+This lists every value that Group Policy has written under `HKLM\SOFTWARE\Policies`, which is where most Administrative Template settings are stored. Search the output for words like `Disable`, `Off`, and `0`.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+If a setting the README requires is controlled by policy (for example, Remote Desktop must stay on), changing the Windows Settings app is not enough. The policy overrides it at the next refresh. Fix the policy in `gpedit.msc`, then run `gpupdate /force`.
+:::
+
+## Worked Competition Scenario
+
+**README excerpt (Windows 10 image):**
+
+```text
+Company security policy requires:
+  - Passwords at least 12 characters, changed every 60 days,
+    with the last 24 passwords remembered.
+  - Accounts lock after 5 failed attempts for 30 minutes.
+  - All logon activity must be audited.
+Authorized Administrators: mvega (you), tnguyen
+Authorized Users: jkim, lbrooks
+```
+
+**Forensics Question 2:** "Which account was used to create the user `svc_backup$`? (Answer with the account name only.)"
+
+**Investigation and fixes:**
+
+1. **Back up the policy.** Run `secedit /export /cfg C:\Users\Public\secpol-before.inf` and open the file.
+
+2. **Answer the Forensics Question first.** Event `4720` records both the new account and the account that created it:
+
+   ```powershell
+   Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4720 } |
+     Select-Object TimeCreated, Message -First 5 | Format-List
+   ```
+
+   The Subject section of the message shows `Account Name: jkim`. The answer is `jkim`, an authorized standard user who should not have been able to create accounts. That points to a rights problem.
+
+3. **Fix Account Policies.** `net accounts` shows a minimum length of `0`, maximum age `Unlimited`, history `None`, and lockout threshold `Never`.
+
+   ```text
+   net accounts /minpwlen:12 /maxpwage:60 /minpwage:1 /uniquepw:24
+   net accounts /lockoutthreshold:5 /lockoutduration:30 /lockoutwindow:30
+   ```
+
+   The exported file shows `PasswordComplexity = 0` and `ClearTextPassword = 1`. Import the `pw.inf` template from @sec-win-account-policies to set them to `1` and `0`.
+
+4. **Check User Rights.** In the exported file, `SeTcbPrivilege` and `SeDebugPrivilege` both list a SID ending in `-1003`. Translating it gives `jkim`. Remove `jkim` from both rights in `secpol.msc`. This explains how a standard user created an account.
+
+5. **Fix Security Options.** `DisableCAD` is `1` and `LimitBlankPasswordUse` is `0`. Set "Interactive logon: Do not require CTRL+ALT+DEL" to Disabled and "Accounts: Limit local account use of blank passwords to console logon only" to Enabled.
+
+6. **Turn on auditing.** `auditpol /get /category:*` shows "No Auditing" everywhere. Run the category loop from @sec-win-auditing and set all nine basic categories to Success and Failure in `secpol.msc`.
+
+7. **Check Administrative Templates.** Sorting `All Settings` by State shows "Turn off Microsoft Defender Antivirus" set to Enabled. Set it to Not configured, run `gpupdate /force`, and confirm Defender is running in Windows Security.
+
+8. **Verify.** Run `secedit /export /cfg C:\Users\Public\secpol-after.inf` and compare the two files to confirm every change landed.
+
+## Quick-Reference Checklist
+
+- Export the security policy with `secedit /export` before changing anything.
+- Set password history `24`, maximum age `30` to `90`, minimum age `1`, minimum length `10` to `14`, complexity Enabled, reversible encryption Disabled (or the README's values).
+- Set lockout threshold `5` to `10`, duration `15` to `30` or more, and reset counter no longer than the duration.
+- Search the exported `[Privilege Rights]` section for `*S-1-1-0` (Everyone), `*S-1-5-7` (Anonymous), and any single-account SIDs, and remove them from powerful rights.
+- Require CTRL+ALT+DEL, hide the last signed-in user, limit blank passwords to console logon, and block anonymous enumeration of SAM accounts and shares.
+- Set LAN Manager authentication to NTLMv2 only and stop storing LM hashes.
+- Enable all nine audit categories for Success and Failure in both basic and advanced policy, and turn on command-line logging for `4688`.
+- Sort Administrative Templates by State and undo anything that disables Defender, the firewall, SmartScreen, or auditing.
+- Run `gpupdate /force` and confirm each change on the Scoring Report.
+
+## Review Questions & Drills
+
+1. The lockout threshold is `5`, the lockout duration is `15` minutes, and someone tries to set "Reset account lockout counter after" to `30` minutes. What happens, and why does Windows enforce it?
+2. A standard user who is not in Administrators created a new account. Which part of Local Security Policy would you check first, and which two rights would explain it?
+3. The policy "Interactive logon: Do not require CTRL+ALT+DEL" is Enabled. Is that secure? What registry value backs it, and what should it be?
+4. You set all nine basic audit categories to Success and Failure, but `auditpol /get /category:*` still shows "No Auditing" for Logon. Give two reasons this could happen.
+5. **Forensics drill:** Write a `Get-WinEvent` command that lists every account added to a local group, with the time it happened.

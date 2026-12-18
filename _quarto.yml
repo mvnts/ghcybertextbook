@@ -14,6 +14,7 @@ book:
     - part: "Part II: Specialty 1 — Windows Desktop & Windows Server"
       chapters:
         - chapters/windows/users-access.qmd
+        - chapters/windows/gpo-auditing.qmd
     - part: "Part III: Specialty 2 — Linux Administration & Hardening"
       chapters:
         - chapters/chapter-08.qmd

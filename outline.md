@@ -17,7 +17,7 @@
 ## Part II: Specialty 1 — Windows Desktop & Windows Server
 * **Chapter 4: Windows Architecture, Users, and Access Control** (`chapters/windows/users-access.qmd`) `[Drafted]`
   * Local users and groups (`lusrmgr.msc`, `net user`, PowerShell), NTFS & share permissions, UAC, blank/weak passwords, and eliminating unauthorized accounts/admins safely.
-* **Chapter 5: Local Security Policy, Group Policy, and Auditing** (`chapters/windows/gpo-auditing.qmd`) `[Planned]`
+* **Chapter 5: Local Security Policy, Group Policy, and Auditing** (`chapters/windows/gpo-auditing.qmd`) `[Drafted]`
   * Configuring `secpol.msc`, `gpedit.msc`, and `auditpol`: password complexity, reversible encryption, lockout threshold/duration, CTRL+ALT+DEL, User Rights Assignment, Security Options, and Event Viewer auditing.
 * **Chapter 6: Windows Services, Firewall, Updates, and Malware Removal** (`chapters/windows/services-firewall-malware.qmd`) `[Planned]`
   * Auditing services (`services.msc`, IIS/W3SVC, RDP/Remote Assistance), Windows Defender Firewall, Windows & third-party app updates, Task Scheduler, prohibited software/media, and backdoor removal (Netcat, Tini, RATs).

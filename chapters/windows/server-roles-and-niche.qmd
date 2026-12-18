@@ -510,3 +510,65 @@ LLMNR and NetBIOS let an attacker on the local network answer name lookups that 
 Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled = TRUE' |
   Invoke-CimMethod -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = 2 }
 ```
+
+## Worked Competition Scenario
+
+**README excerpt (Windows Server 2022 domain controller):**
+
+```text
+This server is the domain controller for corp.local and also hosts
+the company intranet site in IIS.
+Critical services: Active Directory, DNS, IIS (Default Web Site).
+Domain Admins: mvega (you), tnguyen
+Domain Users: jkim, lbrooks, dokafor
+The service account svc_web runs the intranet application pool.
+```
+
+**Forensics Question 4:** "A WMI event subscription runs a program on this server. What is the full path of the program?"
+
+**Investigation and fixes:**
+
+1. **Answer the Forensics Question.** `Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer` shows a consumer named `Updater` with `CommandLineTemplate` of `C:\Windows\Temp\wupd.exe`. The answer is `C:\Windows\Temp\wupd.exe`. Remove the binding, consumer, and filter, then delete the file.
+
+2. **Audit privileged groups.** The group loop shows `jkim` in **DnsAdmins** and a group named `IT-Helpdesk` nested inside **Domain Admins**, with `lbrooks` as its only member. Remove `jkim` from DnsAdmins and `IT-Helpdesk` from Domain Admins.
+
+3. **Check the DNS plugin.** `ServerLevelPluginDll` is set to `C:\Users\Public\dns.dll`, which is how `jkim` could have run code as SYSTEM. Delete the value, restart the DNS service, and delete the DLL.
+
+4. **Fix Kerberos flags.** `Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true'` returns `dokafor`. Turn pre-authentication back on. `svc_web` has an SPN, which the intranet needs, so give it a long random password and update the application pool with the same password.
+
+5. **Fix the domain password policy.** `Get-ADDefaultDomainPasswordPolicy` shows a minimum length of `4` and complexity off. Apply the `Set-ADDefaultDomainPasswordPolicy` command from @sec-win-ad-accounts. `Get-ADFineGrainedPasswordPolicy` finds a policy named `Exec-Relaxed` applied to Domain Admins with a minimum length of `0`. Delete it.
+
+6. **Check GPOs.** `Get-GPO -All` sorted by modification time shows a GPO named `Windows Update Policy` changed yesterday. The report shows it sets "Turn off Microsoft Defender Antivirus" to Enabled. Unlink and delete it, then run `gpupdate /force`.
+
+7. **Harden SMB.** `EnableSMB1Protocol` is `True` and `RequireSecuritySignature` is `False`. Fix both. `Get-SmbShare` lists `NETLOGON`, `SYSVOL`, the default admin shares, and a hidden share `Backup$` pointing to `C:\`. Remove `Backup$`. The `SYSVOL` search finds `map-drives.bat` with a plain-text password for `svc_web`. Delete the password from the script and change that account's password.
+
+8. **Harden IIS.** Directory browsing is on, and the `IntranetPool` application pool runs as `LocalSystem`. Turn browsing off and set the pool to run as `svc_web`, as the README says. The web shell search finds `C:\inetpub\wwwroot\aspnet_client\x7.aspx` containing `Process.Start`. Delete it after confirming the intranet home page still loads.
+
+9. **Check the niche list.** The IFEO check shows `utilman.exe -> C:\Windows\System32\cmd.exe`. Remove the `Debugger` value. `UseLogonCredential` under WDigest is `1`. Set it to `0`.
+
+10. **Verify roles still work.** Run `dcdiag /q` (no output means no errors), open the intranet site in a browser, and run `Resolve-DnsName corp.local` to confirm DNS answers.
+
+## Quick-Reference Checklist
+
+- List installed roles with `Get-WindowsFeature` and remove the ones the README does not require.
+- On a DC, audit users with `Get-ADUser`, clear passwords from Description fields, and fix `PasswordNotRequired` and `PasswordNeverExpires`.
+- Check all ten privileged groups with `Get-ADGroupMember -Recursive`, including DnsAdmins, Backup Operators, and Account Operators.
+- Turn Kerberos pre-authentication back on, remove unneeded SPNs from user accounts, and remove per-user reversible encryption.
+- Set the domain password policy, then look for fine-grained password policies that weaken it.
+- Sort GPOs by modification time, read the HTML report, and check for Enforced links and Block Inheritance.
+- Turn SMB1 off, require SMB signing on server and client, keep `NETLOGON` and `SYSVOL`, remove other hidden shares, and search `SYSVOL` for passwords.
+- In IIS, turn off directory browsing, run application pools as `ApplicationPoolIdentity` or the README's account, and hunt for web shells.
+- In DNS, block zone transfers, require secure dynamic updates, empty DnsAdmins, and remove `ServerLevelPluginDll`.
+- Check IFEO `Debugger` values and accessibility program signatures, Winlogon `Userinit` and `Shell`, and WMI subscriptions.
+- Set WDigest `UseLogonCredential` to `0`, `RunAsPPL` to `1`, and confirm `Notification Packages` contains only `scecli`.
+- Check service SDDL for `DC`, `WD`, or `WO` granted to `AU`, `WD`, or `BU`, and set `AlwaysInstallElevated` to `0` in both hives.
+- Turn off LLMNR, NetBIOS over TCP/IP, and PowerShell 2.0, and turn on script block logging.
+- Confirm every critical role still works with `dcdiag`, a browser, and `Resolve-DnsName`.
+
+## Review Questions & Drills
+
+1. Name three groups other than Domain Admins and Enterprise Admins that give a path to full control of a domain, and explain how one of them does it.
+2. Why does `Get-ADGroupMember -Identity 'Domain Admins'` without `-Recursive` miss some administrators?
+3. An account has `DoesNotRequirePreAuth` set to `True`. What attack does this allow, and what command fixes it?
+4. You find a share named `SYSVOL` on a domain controller. Should you remove it? What should you search it for?
+5. **Forensics drill:** `C:\Windows\System32\sethc.exe` is signed by Microsoft, but pressing Shift five times at the sign-in screen opens a command prompt. Where do you look next, and what command removes the backdoor?

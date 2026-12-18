@@ -19,7 +19,7 @@
   * Local users and groups (`lusrmgr.msc`, `net user`, PowerShell), NTFS & share permissions, UAC, blank/weak passwords, and eliminating unauthorized accounts/admins safely.
 * **Chapter 5: Local Security Policy, Group Policy, and Auditing** (`chapters/windows/gpo-auditing.qmd`) `[Drafted]`
   * Configuring `secpol.msc`, `gpedit.msc`, and `auditpol`: password complexity, reversible encryption, lockout threshold/duration, CTRL+ALT+DEL, User Rights Assignment, Security Options, and Event Viewer auditing.
-* **Chapter 6: Windows Services, Firewall, Updates, and Malware Removal** (`chapters/windows/services-firewall-malware.qmd`) `[Planned]`
+* **Chapter 6: Windows Services, Firewall, Updates, and Malware Removal** (`chapters/windows/services-firewall-malware.qmd`) `[Drafted]`
   * Auditing services (`services.msc`, IIS/W3SVC, RDP/Remote Assistance), Windows Defender Firewall, Windows & third-party app updates, Task Scheduler, prohibited software/media, and backdoor removal (Netcat, Tini, RATs).
 * **Chapter 7: Windows Server Hardening & Niche Windows Vulnerabilities** (`chapters/windows/server-roles-and-niche.qmd`) `[Planned]`
   * Active Directory Users & Computers, `gpmc.msc`, SMB signing & disabling SMBv1, hidden `$` shares, IIS, DNS, RDP NLA, plus Semifinals/Finals niche Windows vulnerabilities (WMI, IFEO, LSA, weak service ACLs, Kerberos/AD hardening).

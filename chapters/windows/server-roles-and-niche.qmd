@@ -345,3 +345,168 @@ Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters' |
 
 The value should not exist. If it does, note the DLL path for Forensics, delete the value, restart the DNS service, and delete the DLL.
 :::
+
+## Niche Windows Vulnerabilities {#sec-win-niche}
+
+These show up less often in early rounds and more often at Semifinals and Finals. Each one is a way to keep SYSTEM access or gain it, and each one survives the standard checklists from the earlier chapters.
+
+### Sticky Keys and Image File Execution Options
+
+Pressing Shift five times at the sign-in screen starts `sethc.exe` (Sticky Keys). Pressing Windows+U starts `utilman.exe`. Both run as SYSTEM before anyone signs in. If either is replaced by `cmd.exe`, or redirected to it, anyone at the keyboard gets a SYSTEM command prompt without a password.
+
+![How the Sticky Keys backdoor works.](../../figures/sticky-keys-backdoor.pdf){#fig-sticky-keys width="55%"}
+
+There are two ways to plant it, so check both.
+
+**1. Image File Execution Options (IFEO).** A `Debugger` value under a program's IFEO key makes Windows run the "debugger" instead of the program:
+
+```powershell
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+Get-ChildItem $ifeo | ForEach-Object {
+  $d = (Get-ItemProperty $_.PSPath).Debugger
+  if ($d) { "{0} -> {1}" -f $_.PSChildName, $d }
+}
+
+Remove-ItemProperty -Path "$ifeo\sethc.exe" -Name Debugger
+```
+
+Any `Debugger` value on `sethc.exe`, `utilman.exe`, `osk.exe`, `magnify.exe`, `narrator.exe`, or `displayswitch.exe` is a backdoor. The same trick on other programs (such as `taskmgr.exe` pointing to a fake) is just as suspicious.
+
+**2. A replaced file.** Check that the accessibility programs are really Microsoft's:
+
+```powershell
+'sethc','utilman','osk','magnify','narrator','displayswitch' | ForEach-Object {
+  $f = "C:\Windows\System32\$_.exe"
+  [pscustomobject]@{
+    File   = $f
+    Signed = (Get-AuthenticodeSignature $f).Status
+    Desc   = (Get-Item $f).VersionInfo.FileDescription
+  }
+}
+```
+
+If `sethc.exe` describes itself as "Windows Command Processor," it is a copy of `cmd.exe`. Restore the real file with `sfc /scanfile=C:\Windows\System32\sethc.exe`.
+
+### Winlogon Userinit and Shell
+
+Two values under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon` control what runs when any user signs in:
+
+| Value | Correct data |
+| :--- | :--- |
+| `Userinit` | `C:\Windows\system32\userinit.exe,` (with the trailing comma) |
+| `Shell` | `explorer.exe` |
+
+Anything appended after the comma in `Userinit`, or any program other than `explorer.exe` in `Shell`, runs at every sign-in.
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' |
+  Select-Object Userinit, Shell
+```
+
+### WMI Event Subscriptions
+
+**Windows Management Instrumentation (WMI)** can run a command automatically when an event happens. Three objects work together, and none of them appear in Task Scheduler, the Run keys, or the services list.
+
+![The three WMI objects behind a persistent subscription.](../../figures/wmi-persistence.pdf){#fig-wmi-persistence width="90%"}
+
+```powershell
+Get-CimInstance -Namespace root\subscription -ClassName __EventFilter |
+  Select-Object Name, Query
+Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer |
+  Select-Object Name, CommandLineTemplate
+Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding |
+  Select-Object Filter, Consumer
+```
+
+A clean Windows install may have one built-in filter and consumer pair named `SCM Event Log Filter` and `SCM Event Log Consumer`. Anything else, especially a `CommandLineEventConsumer`, needs explaining. Remove all three parts:
+
+```powershell
+Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding |
+  Where-Object { $_.Consumer -match 'Updater' } | Remove-CimInstance
+Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer |
+  Where-Object Name -eq 'Updater' | Remove-CimInstance
+Get-CimInstance -Namespace root\subscription -ClassName __EventFilter |
+  Where-Object Name -eq 'Updater' | Remove-CimInstance
+```
+
+### LSA Credential Protection
+
+The **Local Security Authority (LSA)** process, `lsass.exe`, holds the credentials of signed-in users in memory. Three settings decide how easy they are to steal. All are under `HKLM\SYSTEM\CurrentControlSet\Control\`.
+
+| Value and secure data | Why |
+| :------------------------------------------------ | :---------------------------------------- |
+| `WDigest\UseLogonCredential` = `0` (or absent) | `1` makes Windows keep plain-text passwords in memory. The full key is `SecurityProviders\WDigest`. |
+| `Lsa\RunAsPPL` = `1` | Runs LSA as a protected process so other programs cannot read its memory (takes effect after a restart). |
+| `Lsa\Notification Packages` = `scecli` only | Any other DLL listed here receives every new password in plain text. An RRAS server may also list `rassfm`. |
+
+```powershell
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' -ErrorAction SilentlyContinue |
+  Select-Object UseLogonCredential
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' |
+  Select-Object RunAsPPL, 'Notification Packages', 'Security Packages'
+```
+
+A **password filter** DLL planted in `Notification Packages` is a quiet way to collect every password change. If you find an unknown name there, remove it from the list and note the matching DLL in `C:\Windows\System32` for Forensics.
+
+### Weak Service Permissions
+
+Every service has its own permissions, separate from the permissions on its program file. If a normal user can change a service's configuration, they can point it at any program and restart it as SYSTEM.
+
+```text
+C:\> sc.exe sdshow AcmeUpdater
+
+D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)
+  (A;;CCLCSWRPWPDTLOCRRC;;;IU)(A;;CCDCLCSWRPWPDTLOCRRC;;;AU)
+```
+
+The real output is one long line. It is split here to fit the page.
+
+This is **SDDL**, a compact way to write an access list. Each parenthesized entry is one permission: `A` means allow, the middle letters are rights, and the last two letters are who:
+
+| Who | Meaning | Rights to worry about |
+| :--- | :--- | :--- |
+| `SY` | SYSTEM | Expected to have everything |
+| `BA` | Built-in Administrators | Expected to have everything |
+| `AU` | Authenticated Users | `DC` (change configuration), `WD` (change permissions), `WO` (take ownership) |
+| `WD` | Everyone | Same as above |
+| `BU` | Built-in Users | Same as above |
+
+In the example, the last entry gives `AU` (every signed-in user) the `DC` right. That is the vulnerability. Fix it by setting the descriptor back to the usual default for services, which gives normal users only read and start rights:
+
+```powershell
+$sddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)' +
+        '(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)' +
+        '(A;;CCLCSWLOCRRC;;;IU)' +
+        '(A;;CCLCSWLOCRRC;;;SU)'
+sc.exe sdset AcmeUpdater $sddl
+```
+
+Also check the program file itself with `icacls`. If `Users` can write to the service's `.exe`, they can replace it, which is the same problem.
+
+### AlwaysInstallElevated
+
+If this policy is set to `1` in **both** of these keys, any user can install an `.msi` package with SYSTEM rights:
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer' -ErrorAction SilentlyContinue |
+  Select-Object AlwaysInstallElevated
+Get-ItemProperty 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Installer' -ErrorAction SilentlyContinue |
+  Select-Object AlwaysInstallElevated
+```
+
+Set both to `0`, or set `gpedit.msc > Administrative Templates > Windows Components > Windows Installer > Always install with elevated privileges` to Disabled in both Computer and User Configuration.
+
+### Name Resolution and PowerShell Hardening
+
+* **LLMNR: off.** Set `Turn off multicast name resolution` to Enabled, under `gpedit.msc > Computer Configuration > Administrative Templates > Network > DNS Client`.
+* **NetBIOS over TCP/IP: off** on each adapter, unless the README needs legacy name resolution. The GUI setting is on the adapter's `IPv4 > Advanced > WINS` tab, and the command is below.
+* **PowerShell 2.0: removed.** On Server, run `Uninstall-WindowsFeature PowerShell-V2`. On Windows 10 and 11, run `Disable-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root`.
+* **PowerShell script block logging: on.** Set `Turn on PowerShell Script Block Logging` to Enabled, under `Administrative Templates > Windows Components > Windows PowerShell`.
+
+LLMNR and NetBIOS let an attacker on the local network answer name lookups that DNS could not resolve and capture password hashes. PowerShell 2.0 has none of the logging that newer versions have, so attackers use it to hide.
+
+```powershell
+# Turn off NetBIOS over TCP/IP on every connected adapter (2 = disabled)
+Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled = TRUE' |
+  Invoke-CimMethod -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = 2 }
+```

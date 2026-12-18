@@ -1,0 +1,11 @@
+digraph wmi {
+  graph [rankdir=LR, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.45, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9.5, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled"];
+  edge  [fontname="DejaVu Sans", fontsize=8.5, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  f [label=<<b>__EventFilter</b><br/><font point-size="8.5">WHEN: a query such as<br/>"60 seconds after boot"</font>>, fillcolor="#DCE7F2"];
+  b [label=<<b>__FilterToConsumerBinding</b><br/><font point-size="8.5">links the two</font>>, fillcolor="#F3E9D8"];
+  c [label=<<b>CommandLineEventConsumer</b><br/><font point-size="8.5">WHAT: a command line,<br/>run as SYSTEM</font>>, fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+
+  f -> b -> c;
+}

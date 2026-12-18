@@ -1,0 +1,27 @@
+digraph adgroups {
+  graph [rankdir=LR, fontname="DejaVu Sans", nodesep=0.12, ranksep=0.7, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9.5, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled"];
+  edge  [fontname="DejaVu Sans", fontsize=8.5, color="#9CA3AF", fontcolor="#6B7280", arrowsize=0.6];
+
+  dc [label=<<b>Full control of the domain</b><br/><font point-size="8.5">every user, computer, and password</font>>, fillcolor="#B45309", fontcolor="white", color="#B45309"];
+
+  subgraph cluster_obvious {
+    label="Obvious admin groups"; labelloc=t; fontsize=9; fontcolor="#6B7280"; color="#D1D5DB"; style="rounded";
+    ea [label="Enterprise Admins", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+    da [label="Domain Admins", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+    ba [label="Administrators\n(built-in, on DCs)", fillcolor="#1F3A5F", fontcolor="white", color="#1F3A5F"];
+  }
+
+  subgraph cluster_hidden {
+    label="Groups that reach the same place indirectly"; labelloc=t; fontsize=9; fontcolor="#6B7280"; color="#D1D5DB"; style="rounded";
+    ao [label="Account Operators\n(edit most users and groups)", fillcolor="#C9D9EA"];
+    bo [label="Backup Operators\n(copy the AD database)", fillcolor="#C9D9EA"];
+    so [label="Server Operators\n(change services on DCs)", fillcolor="#C9D9EA"];
+    dn [label="DnsAdmins\n(load a DLL into DNS on a DC)", fillcolor="#C9D9EA"];
+    gp [label="Group Policy Creator Owners\n(create GPOs)", fillcolor="#C9D9EA"];
+  }
+
+  ea -> dc; da -> dc; ba -> dc;
+  ao -> dc [style=dashed]; bo -> dc [style=dashed]; so -> dc [style=dashed];
+  dn -> dc [style=dashed]; gp -> dc [style=dashed];
+}

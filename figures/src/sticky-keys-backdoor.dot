@@ -1,0 +1,16 @@
+digraph sticky {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.3, bgcolor="white", pad=0.1];
+  node  [fontname="DejaVu Sans", fontsize=9.5, color="#6B7280", fontcolor="#1F2933", penwidth=1, shape=box, style="rounded,filled"];
+  edge  [fontname="DejaVu Sans", fontsize=8.5, color="#6B7280", fontcolor="#6B7280", arrowsize=0.7];
+
+  a [label="At the sign-in screen,\nsomeone presses Shift five times", fillcolor="#DCE7F2"];
+  b [label=<Windows starts <font face="DejaVu Sans Mono">sethc.exe</font><br/>as SYSTEM (no one is signed in)>, fillcolor="#DCE7F2"];
+  q [label=<IFEO <font face="DejaVu Sans Mono">Debugger</font> value set,<br/>or sethc.exe replaced?>, shape=diamond, style=filled, fillcolor="#F3E9D8"];
+  ok [label="Sticky Keys dialog\n(normal)", fillcolor="#2A7F8E", fontcolor="white", color="#2A7F8E"];
+  bad [label=<<b>cmd.exe running as SYSTEM</b><br/>full control, no password>, fillcolor="#B45309", fontcolor="white", color="#B45309"];
+
+  a -> b -> q;
+  q -> ok  [label=" no"];
+  q -> bad [label=" yes"];
+  {rank=same; ok; bad}
+}

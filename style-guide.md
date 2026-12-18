@@ -82,7 +82,9 @@ Mark advanced hardening, scripting, or live-defense techniques aimed at Semifina
 | **Attack Surface** | The total sum of exposed ports, services, accounts, and software where an attacker could enter a system. |
 | **Backdoor** | A program or setting that gives an attacker a way back into a system, such as Netcat listening on a port. |
 | **Critical Service** | A required application or network service specified in the image README that must remain functional while hardening. |
+| **Domain Controller (DC)** | A Windows Server that stores Active Directory and signs in every domain account. It has no local user database. |
 | **Group Policy Object (GPO)** | A bundle of Windows settings applied to computers or users. Local, site, domain, and OU GPOs apply in that order, and the last one wins. |
+| **Kerberoasting** | Requesting a Kerberos ticket for an account with an SPN and cracking its password offline. Defended with long service account passwords. |
 | **Network Level Authentication (NLA)** | A Remote Desktop setting that makes users prove their identity before Windows shows a sign-in screen. |
 | **Persistence** | Any mechanism that restarts a program after a reboot or sign-in: a service, scheduled task, Run key, or Startup folder entry. |
 | **Principle of Least Privilege** | Granting users and processes only the minimum permissions required to perform their jobs. |
@@ -91,3 +93,4 @@ Mark advanced hardening, scripting, or live-defense techniques aimed at Semifina
 | **Security Identifier (SID)** | The unique ID Windows uses for every account and group. Permissions and memberships are stored against the SID, not the name. |
 | **User Account Control (UAC)** | The Windows feature that runs administrators with a filtered token until they approve an elevation prompt. |
 | **User Right** | A system-wide permission such as signing in locally or debugging programs, assigned in `secpol.msc > User Rights Assignment`. |
+| **Web Shell** | A script placed in a web server's folder that runs system commands when someone visits it. |

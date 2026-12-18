@@ -309,3 +309,39 @@ Before deleting an `.aspx` file, open the site in a browser and make sure the RE
 ### IIS FTP
 
 If the FTP role (`Web-Ftp-Server`) is installed and the README does not require it, uninstall it. If it is required, turn off anonymous authentication in `inetmgr > FTP site > FTP Authentication`, and set `FTP SSL Settings` to **Require SSL connections** so passwords are not sent in plain text.
+
+## Windows DNS Server {#sec-win-dns}
+
+On a domain, the DC usually runs DNS as well, and every domain member depends on it. It is almost always a critical service.
+
+| Setting | Secure value | Why |
+| :--- | :--- | :--- |
+| Zone transfers | Off, or only to listed secondary servers | A zone transfer hands an attacker a map of every host in the domain |
+| Dynamic updates | **Secure only** | Nonsecure updates let anyone register or overwrite a DNS record |
+| DnsAdmins membership | Empty | Members can make the DNS service load a DLL as SYSTEM |
+| Recursion | Off on public-facing DNS servers | Open recursive resolvers are abused for amplification attacks |
+
+```powershell
+Get-DnsServerZone | Where-Object { -not $_.IsAutoCreated } |
+  Select-Object ZoneName, ZoneType, IsDsIntegrated, DynamicUpdate, SecureSecondaries
+
+Set-DnsServerPrimaryZone -Name 'corp.local' -SecureSecondaries NoTransfer
+Set-DnsServerPrimaryZone -Name 'corp.local' -DynamicUpdate Secure
+```
+
+In `dnsmgmt.msc`, the same settings are in each zone's **Properties**, on the **General** tab (Dynamic updates) and the **Zone Transfers** tab.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Do not turn off recursion on a domain controller's DNS server unless the README says to. Domain members use the DC for every DNS lookup, including internet names, so turning off recursion breaks web browsing and updates on every client. Also leave the `_msdcs` zone and the domain's own zone alone, because Active Directory needs them to work.
+:::
+
+::: {.callout-important title="National Finals Depth"}
+Check whether the DNS service has been told to load a plugin DLL. This is how a DnsAdmins member turns DNS into SYSTEM-level code execution:
+
+```powershell
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters' |
+  Select-Object ServerLevelPluginDll
+```
+
+The value should not exist. If it does, note the DLL path for Forensics, delete the value, restart the DNS service, and delete the DLL.
+:::

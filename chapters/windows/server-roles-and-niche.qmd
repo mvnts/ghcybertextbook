@@ -187,3 +187,69 @@ In `gpmc.msc`, also check these on each OU:
 gpupdate /force                 :: apply domain policy now
 gpresult /h C:\Users\Public\rsop.html   :: what actually applied to this machine
 ```
+
+## SMB and File Shares {#sec-win-smb}
+
+**Server Message Block (SMB)** is Windows file sharing. Every domain uses it, because clients download Group Policy from the DC over SMB. You harden it rather than switch it off.
+
+### SMB Versions and Signing
+
+| Setting | Secure value | Why |
+| :--- | :--- | :--- |
+| SMB version 1 | Off | SMB1 has no modern protections and was the target of WannaCry |
+| SMB signing required (server and client) | On | Stops attackers from relaying or tampering with SMB traffic |
+| SMB encryption | On for shares with sensitive data | Protects file contents on the network |
+
+```powershell
+Get-SmbServerConfiguration |
+  Select-Object EnableSMB1Protocol, EnableSMB2Protocol, RequireSecuritySignature, EncryptData
+
+Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force
+Set-SmbServerConfiguration -RequireSecuritySignature $true -EnableSecuritySignature $true -Force
+Set-SmbClientConfiguration -RequireSecuritySignature $true -Force
+
+# Remove the SMB1 feature entirely
+Uninstall-WindowsFeature -Name FS-SMB1                                   # Windows Server
+Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart  # Windows 10/11
+```
+
+The matching Security Options are "Microsoft network server: Digitally sign communications (always)" and "Microsoft network client: Digitally sign communications (always)," both Enabled.
+
+::: {.callout-warning title="Do Not Break Critical Services"}
+Do not set `EnableSMB2Protocol` to `$false`. SMB2 also controls SMB3, so turning it off disables all modern file sharing and breaks Group Policy for every client in the domain.
+:::
+
+### Shares on a Server
+
+```powershell
+Get-SmbShare | Select-Object Name, Path, Description
+```
+
+| Share | Created by | Action |
+| :--- | :--- | :--- |
+| `ADMIN$`, `C$` (and other drive letters with `$`), `IPC$` | Windows | Leave alone |
+| `NETLOGON`, `SYSVOL` | Active Directory, on every DC | **Never remove.** Clients get logon scripts and Group Policy from them. |
+| `print$` | Print Services | Leave if the server shares printers |
+| Any other name ending in `$` | Someone, on purpose | Hidden share. Find out what it exposes and remove it unless the README needs it. |
+| Any other share | Someone | Check it against the README, then fix its share and NTFS permissions (@sec-win-shares) |
+
+Also look inside `SYSVOL`. It is readable by every domain user, so a script or file there that contains a password gives that password to everyone:
+
+```powershell
+Get-ChildItem "\\$env:USERDNSDOMAIN\SYSVOL" -Recurse -File -ErrorAction SilentlyContinue |
+  Select-String -Pattern 'password|cpassword|-AsPlainText' -List |
+  Select-Object Path, LineNumber, Line
+```
+
+A match on `cpassword` means an old Group Policy Preferences file with a password that anyone can decrypt. Delete the file or the preference item, and change that password.
+
+### Anonymous Access to Shares and Pipes
+
+The anonymous-access Security Options from @sec-win-security-options apply to servers too. Two more registry values on the server service control which shares and named pipes anonymous users can open. Both should be empty:
+
+```powershell
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' |
+  Select-Object NullSessionShares, NullSessionPipes, RestrictNullSessAccess
+```
+
+`RestrictNullSessAccess` should be `1`.
